@@ -1,1514 +1,205 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Flight Allocation Dashboard</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        :root {
-            --bg: #f0f2f5;
-            --surface: #ffffff;
-            --border: #e2e6ea;
-            --border-dash: #c8cdd3;
-            --text: #1a1d21;
-            --muted: #6b7280;
-            --light: #9ca3af;
-            --blue: #2563eb;
-            --blue-lt: #eff6ff;
-            --green: #16a34a;
-            --green-lt: #f0fdf4;
-            --amber: #d97706;
-            --amber-lt: #fffbeb;
-            --red: #dc2626;
-            --red-lt: #fef2f2;
-            --purple: #7c3aed;
-            --purple-lt: #f5f3ff;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: var(--bg);
-            padding: 8px;
-            min-height: 100vh;
-        }
-
-        .container {
-            max-width: 1700px;
-            margin: 0 auto;
-            background: var(--surface);
-            border-radius: 10px;
-            padding: 12px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        }
-
-        /* Header */
-        .header {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 12px;
-            padding-bottom: 10px;
-            border-bottom: 1px solid var(--border);
-        }
-        .header-icon { font-size: 22px; }
-        .header h1 { font-size: 16px; font-weight: 700; color: var(--text); }
-        .header p { font-size: 11px; color: var(--muted); margin-top: 1px; }
-
-        /* Upload Bar */
-        .upload-bar {
-            display: flex;
-            gap: 8px;
-            margin-bottom: 10px;
-            flex-wrap: wrap;
-        }
-        .upload-card {
-            flex: 1;
-            min-width: 180px;
-            background: var(--bg);
-            border: 1px solid var(--border);
-            border-radius: 7px;
-            padding: 8px 10px;
-            display: flex;
-            flex-direction: column;
-            gap: 5px;
-        }
-        .upload-card-label {
-            font-size: 10px;
-            font-weight: 700;
-            color: var(--muted);
-            text-transform: uppercase;
-            letter-spacing: 0.07em;
-        }
-        .upload-card-row { display: flex; align-items: center; gap: 6px; }
-        .upload-card input[type="file"] { display: none; }
-        .upload-card input[type="date"] {
-            flex: 1;
-            padding: 5px 7px;
-            border: 1px solid var(--border);
-            border-radius: 5px;
-            font-size: 12px;
-            background: white;
-            color: var(--text);
-            cursor: pointer;
-        }
-        .upload-card input[type="date"]:disabled { background: #f0f0f0; color: var(--light); cursor: not-allowed; }
-        .btn {
-            padding: 5px 10px;
-            background: var(--blue);
-            color: white;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            font-size: 11px;
-            font-weight: 600;
-            white-space: nowrap;
-            transition: background 0.15s;
-        }
-        .btn:hover { background: #1d4ed8; }
-        .upload-status { font-size: 10px; color: var(--light); min-height: 14px; }
-        .upload-status.ok  { color: var(--green); font-weight: 500; }
-        .upload-status.err { color: var(--red); }
-
-        /* Summary Strip */
-        .summary-strip { display: none; gap: 5px; margin-bottom: 10px; flex-wrap: wrap; }
-        .summary-strip.on { display: flex; }
-        .chip {
-            padding: 2px 8px;
-            border-radius: 20px;
-            font-size: 10px;
-            font-weight: 600;
-        }
-        .chip-purple { background: var(--purple-lt); color: var(--purple); }
-        .chip-blue   { background: var(--blue-lt);   color: var(--blue);   }
-        .chip-amber  { background: var(--amber-lt);  color: var(--amber);  }
-        .chip-green  { background: var(--green-lt);  color: var(--green);  }
-        .chip-red    { background: var(--red-lt);    color: var(--red);    }
-
-        /* Section Divider */
-        .divider {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin: 8px 0 4px;
-        }
-        .divider-label {
-            font-size: 10px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            padding: 2px 8px;
-            border-radius: 3px;
-            white-space: nowrap;
-        }
-        .d-acs        { background: var(--purple-lt); color: var(--purple); }
-        .d-dispatcher { background: var(--blue-lt);   color: var(--blue);   }
-        .d-ldd        { background: var(--amber-lt);  color: var(--amber);  }
-        .divider-line { flex: 1; height: 1px; background: var(--border); }
-
-        /* Staff Row */
-        .staff-row {
-            display: flex;
-            gap: 6px;
-            margin-bottom: 5px;
-            align-items: stretch;
-        }
-        .staff-label {
-            width: 128px;
-            flex-shrink: 0;
-            border-radius: 6px;
-            padding: 6px 8px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 2px;
-            border-left: 3px solid transparent;
-        }
-        .sl-acs        { background: var(--purple-lt); border-left-color: var(--purple); }
-        .sl-dispatcher { background: var(--blue-lt);   border-left-color: var(--blue);   }
-        .sl-ldd        { background: var(--amber-lt);  border-left-color: var(--amber);  }
-
-        .staff-name  { font-size: 11px; font-weight: 700; color: var(--text); }
-        .staff-times { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-        .role-badge  {
-            display: inline-block;
-            font-size: 9px;
-            font-weight: 600;
-            padding: 1px 5px;
-            border-radius: 10px;
-            margin-top: 2px;
-            width: fit-content;
-        }
-        .rb-acs        { background: rgba(124,58,237,.12); color: var(--purple); }
-        .rb-dispatcher { background: rgba(37,99,235,.12);  color: var(--blue);   }
-        .rb-ldd        { background: rgba(217,119,6,.12);  color: var(--amber);  }
-        .flights-pill  {
-            display: inline-block;
-            font-size: 9px;
-            font-weight: 600;
-            padding: 1px 5px;
-            border-radius: 10px;
-            background: rgba(37,99,235,.1);
-            color: var(--blue);
-            margin-top: 1px;
-        }
-
-        /* Flights Container */
-        .flights-container {
-            flex: 1;
-            display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
-            align-items: flex-start;
-            padding: 5px;
-            background: #fafafa;
-            border: 1.5px dashed var(--border-dash);
-            border-radius: 5px;
-            min-height: 46px;
-            transition: border-color 0.12s, background 0.12s;
-        }
-        .flights-container.over {
-            border-color: var(--blue);
-            background: var(--blue-lt);
-        }
-        .drop-hint {
-            font-size: 10px;
-            color: var(--light);
-            padding: 6px 4px;
-            pointer-events: none;
-            align-self: center;
-        }
-
-        /* Flight Tile */
-        .flight-tile {
-            background: white;
-            border: 1px solid var(--border);
-            border-radius: 4px;
-            padding: 4px 5px;
-            width: 88px;
-            cursor: grab;
-            box-shadow: 0 1px 2px rgba(0,0,0,0.04);
-            transition: box-shadow 0.12s, border-color 0.12s, opacity 0.12s;
-            user-select: none;
-        }
-        .flight-tile:hover { border-color: var(--blue); box-shadow: 0 2px 5px rgba(37,99,235,.15); }
-        .flight-tile.dragging { opacity: 0.35; cursor: grabbing; }
-        .flight-tile.drag-over { border: 2px solid var(--green); background: var(--green-lt); }
-
-        .fn   { font-size: 10px; font-weight: 700; color: var(--text); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .ftyp { font-size: 8px; font-weight: 600; padding: 1px 4px; border-radius: 3px; display: inline-block; margin-bottom: 2px; }
-        .t-arr  { background: var(--blue-lt);   color: var(--blue);  }
-        .t-dep  { background: var(--amber-lt);  color: var(--amber); }
-        .t-both { background: var(--green-lt);  color: var(--green); }
-        .ftime  { font-size: 8px; color: var(--muted); line-height: 1.3; font-variant-numeric: tabular-nums; }
-
-        /* Unassigned */
-        .unassigned-section {
-            margin-top: 10px;
-            background: var(--red-lt);
-            border: 1px solid #fca5a5;
-            border-radius: 7px;
-            padding: 8px;
-        }
-        .unassigned-header {
-            font-size: 11px;
-            font-weight: 700;
-            color: var(--red);
-            margin-bottom: 6px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        .unassigned-count {
-            background: var(--red);
-            color: white;
-            font-size: 9px;
-            font-weight: 700;
-            padding: 1px 6px;
-            border-radius: 10px;
-        }
-        .unassigned-flights {
-            display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
-            min-height: 46px;
-            padding: 5px;
-            background: white;
-            border-radius: 4px;
-            border: 1.5px dashed #fca5a5;
-            transition: border-color 0.12s, background 0.12s;
-        }
-        .unassigned-flights.over { border-color: var(--red); background: var(--red-lt); }
-        .all-done { font-size: 10px; color: var(--green); font-weight: 600; padding: 6px 4px; pointer-events: none; align-self: center; }
-
-        /* Placeholder */
-        .placeholder { padding: 40px; text-align: center; color: var(--light); font-size: 12px; }
-        .placeholder .icon { font-size: 32px; margin-bottom: 8px; }
-
-        /* Export Bar */
-        .export-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 6px;
-            margin-top: 10px;
-            padding-top: 8px;
-            border-top: 1px solid var(--border);
-        }
-        .btn-export {
-            padding: 6px 12px;
-            background: var(--bg);
-            border: 1px solid var(--border);
-            color: var(--text);
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 11px;
-            font-weight: 600;
-            transition: background 0.12s, border-color 0.12s;
-        }
-        .btn-export:hover { background: #e8eaed; border-color: #c8cdd3; }
-        .btn-export.btn-email { background: var(--blue); color: white; border-color: var(--blue); }
-        .btn-export.btn-redo  { background: var(--green-lt); color: var(--green); border-color: var(--green); font-weight:700; }
-        .btn-export.btn-redo:hover { background: #dcfce7; }
-        .btn-export.btn-email:hover { background: #1d4ed8; }
-
-        /* Toggle button */
-        .mode-toggle {
-            display: inline-flex;
-            align-items: center;
-            gap: 0;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            overflow: hidden;
-            font-size: 10px;
-            font-weight: 600;
-        }
-        .mode-btn {
-            padding: 5px 10px;
-            background: var(--bg);
-            border: none;
-            cursor: pointer;
-            color: var(--muted);
-            transition: background 0.12s, color 0.12s;
-            white-space: nowrap;
-        }
-        .mode-btn.active {
-            background: var(--blue);
-            color: white;
-        }
-        .mode-btn:first-child { border-right: 1px solid var(--border); }
-
-        /* Click-mode tile states */
-        .flight-tile.click-selected {
-            border: 2px solid #f59e0b;
-            background: #fef3c7;
-            box-shadow: 0 0 0 3px rgba(245,158,11,0.25);
-            cursor: pointer;
-            animation: pulse-selected 1.2s infinite;
-        }
-        @keyframes pulse-selected {
-            0%, 100% { box-shadow: 0 0 0 3px rgba(245,158,11,0.25); }
-            50%       { box-shadow: 0 0 0 5px rgba(245,158,11,0.4); }
-        }
-        .flight-tile.click-mode { cursor: pointer; }
-        .flight-tile.click-mode:hover { border-color: #f59e0b; background: #fffbeb; }
-
-        /* Click-mode drop target */
-        .flights-container.click-target,
-        .unassigned-flights.click-target {
-            border-color: #f59e0b;
-            background: #fffbeb;
-            cursor: pointer;
-        }
-        .flights-container.click-target .drop-hint,
-        .unassigned-flights.click-target .drop-hint {
-            color: #d97706;
-            font-weight: 600;
-        }
-
-        /* Print styles — hide chrome, keep only the roster */
-        @media print {
-            body { background: white; padding: 0; }
-            .container { box-shadow: none; padding: 0; max-width: 100%; }
-            .upload-bar, .export-bar, .header p { display: none !important; }
-            .header { border-bottom: 2px solid #000; }
-            .flights-container, .unassigned-flights { border-style: solid; }
-            .flight-tile { break-inside: avoid; }
-            .staff-row { break-inside: avoid; }
-        }
-    </style>
-</head>
-<body>
-<div class="container">
-
-    <div class="header">
-        <div class="header-icon">✈️</div>
-        <div>
-            <h1>Flight Allocation Dashboard</h1>
-            <p>Upload roster → Upload flights → Select date → Auto-allocate · Drag tiles to adjust</p>
-        </div>
-    </div>
-
-    <div class="upload-bar">
-        <div class="upload-card">
-            <div class="upload-card-label">① Monthly Roster</div>
-            <div class="upload-card-row">
-                <input type="file" id="rosterFile" accept=".xlsx,.xls">
-                <button class="btn" onclick="document.getElementById('rosterFile').click()">📋 Upload Roster</button>
-            </div>
-            <div class="upload-status" id="rosterStatus">No roster loaded</div>
-        </div>
-
-        <div class="upload-card">
-            <div class="upload-card-label">② Flight Details</div>
-            <div class="upload-card-row">
-                <input type="file" id="flightsFile" accept=".xlsx,.xls">
-                <button class="btn" onclick="document.getElementById('flightsFile').click()">✈️ Upload Flights</button>
-            </div>
-            <div class="upload-status" id="flightsStatus">No flights loaded</div>
-        </div>
-
-        <div class="upload-card">
-            <div class="upload-card-label">③ Select Date</div>
-            <div class="upload-card-row">
-                <input type="date" id="dateInput" disabled>
-            </div>
-            <div class="upload-status" id="dateStatus">Upload roster first</div>
-        </div>
-
-        <div class="upload-card" id="lddCard" style="display:none">
-            <div class="upload-card-label">④ Select LDD</div>
-            <div class="upload-card-row">
-                <select id="lddSelect" style="flex:1;padding:5px 7px;border:1px solid var(--border);border-radius:5px;font-size:12px;background:white;color:var(--text);">
-                    <option value="">-- Pick LDD staff --</option>
-                </select>
-            </div>
-            <div class="upload-status" id="lddStatus">Choose who is on LDD duty</div>
-        </div>
-    </div>
-
-    <div class="summary-strip" id="summaryStrip" style="align-items:center;">
-        <span class="chip chip-purple" id="chipACS"></span>
-        <span class="chip chip-blue"   id="chipDisp"></span>
-        <span class="chip chip-amber"  id="chipLDD"></span>
-        <span class="chip chip-green"  id="chipFlights"></span>
-        <span class="chip chip-red"    id="chipUnassigned" style="display:none"></span>
-        <span style="flex:1"></span>
-        <div class="mode-toggle">
-            <button class="mode-btn active" id="btnDragMode"  onclick="setMode('drag')">🖱 Drag</button>
-            <button class="mode-btn"        id="btnClickMode" onclick="setMode('click')">👆 Click</button>
-        </div>
-    </div>
-
-    <div id="mainArea">
-        <div class="placeholder">
-            <div class="icon">📋</div>
-            Upload the monthly roster, then the flight details, then pick a date to begin.
-        </div>
-    </div>
-
-    <div class="export-bar" id="exportBar">
-        <button class="btn-export btn-redo" id="redoBtn" onclick="redoAllocation()" style="display:none">🔀 Redo Allocation</button>
-        <span style="flex:1"></span>
-        <button class="btn-export" id="exportPdfBtn" onclick="exportToPdf()">📄 Export as PDF</button>
-        <button class="btn-export btn-email" id="emailBtn" onclick="emailViaOutlook()">📧 Email via Outlook</button>
-    </div>
-
-</div>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Baggage Planning & Cargo space planner</title>
+<style>
+:root{font-family:system-ui,Arial;color:#172033;background:#f3f5f9}*{box-sizing:border-box}body{margin:0}header{background:#13294b;color:white;padding:22px}main{max-width:1500px;margin:auto;padding:16px}nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}nav{margin-bottom:14px}button{padding:9px 12px;border:1px solid #ccd3df;border-radius:8px;background:white;cursor:pointer;font-weight:600}button.primary,.active{background:#2459a9;color:white}button.danger{color:#b42318}button.small{padding:5px 8px;font-size:12px}.panel{background:white;border:1px solid #dce2eb;border-radius:12px;padding:16px;margin-bottom:14px}.hidden{display:none!important}.muted{color:#667085;font-size:13px}.notice{background:#fff8e6;border:1px solid #f0d48a;border-radius:8px;padding:10px;margin:10px 0}.stats{display:flex;gap:10px;flex-wrap:wrap}.stat{background:white;border:1px solid #dce2eb;padding:12px;border-radius:9px;min-width:140px}.stat b{display:block;font-size:22px}
+.stat.alert{background:#fde8e8;border-color:#d92d20;color:#b42318}.stat.alert b{color:#b42318}.tablewrap{overflow:auto;max-height:68vh;border:1px solid #dce2eb;border-radius:8px}table.grid{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;white-space:nowrap}table.grid th,table.grid td{padding:7px;border-bottom:1px solid #e8ecf2;text-align:left}table.grid th{position:sticky;top:0;background:#eef2f7;z-index:1}table.grid td input[type=text],table.grid td input[type=number]{width:90px;padding:6px;border:1px solid #ccd3df;border-radius:5px}input,select{padding:8px;border:1px solid #ccd3df;border-radius:6px}label{font-size:12px;color:#667085}.bad{color:#b42318;font-weight:600}.good{color:#067647}
+td input.pcin{width:70px!important}td input.manual{background:#eaf2ff;border-color:#2459a9!important;font-weight:700}td input.miss{border-color:#b42318!important;background:#fff1f0}
+.addpc{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:10px 0}.addpc div{display:flex;flex-direction:column;gap:3px}
+#sheetpages{overflow:auto}
+.dd{margin-top:14px;border:1px solid #ccd3df;border-radius:8px;background:#fff}.dd>summary{cursor:pointer;padding:10px 12px;font-weight:700}.ddbody{padding:0 12px 12px}.dd.subtle{border-style:dashed;opacity:.75}.dd.subtle>summary{font-weight:500;font-size:13px;color:#667085}.subtlebtn{color:#667085;border-color:#e0e4ec;background:#fafbfc}.stbadge{font-weight:700}
+.chip.off{opacity:.45;background:#eef0f4;text-decoration:line-through}.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid #ccd3df;border-radius:999px;padding:3px 6px 3px 12px;background:#fff;font-weight:600}.chip button{padding:0 7px;border-radius:50%;line-height:1.5}
+.page{width:210mm;height:297mm;display:block;background:#fff;margin:0 auto 14px;box-shadow:0 1px 6px rgba(0,0,0,.25);overflow:hidden;position:relative}
+.slot{width:210mm;height:297mm;position:relative;overflow:hidden}
+.slot .zw{position:absolute;left:23px;top:84px;width:748px;height:954px;overflow:hidden}.slot .sheet{zoom:.954;width:784px;height:1000px}
+@media screen{.page{zoom:.9}}
+.sheet{position:relative;color:#000;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet table.ft{border-collapse:collapse;table-layout:fixed;width:784px;font-size:11px}
+.sheet table.ft td{padding:0 2px;white-space:nowrap;overflow:visible;line-height:1.1}
+.sheet img.logo{position:absolute;left:1.0px;top:12.0px;width:220.2px;height:107.5px;pointer-events:none}
+.sheet .c0{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;text-align:left;vertical-align:bottom}
+.sheet .c1{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;text-align:center;vertical-align:bottom}
+.sheet .c2{font-family:'Bell MT','Bell MT',Georgia,serif;font-size:21.3px;font-weight:700;text-align:center;vertical-align:middle;border-bottom:3px double #000}
+.sheet .c3{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:middle}
+.sheet .c4{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:middle;border-top:3px double #000;overflow:visible}
+.sheet .c5{font-family:Calibri,Carlito,Arial,sans-serif;font-size:16.0px;font-weight:700;color:#2E75B6;text-align:center;vertical-align:middle;white-space:normal}
+.sheet .c6{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:middle;border-top:3px double #000}
+.sheet .c7{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:middle;border-top:3px double #000}
+.sheet .c8{font-family:Calibri,Carlito,Arial,sans-serif;font-size:16.0px;font-weight:700;color:#2E75B6;text-align:left;vertical-align:middle}
+.sheet .c9{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:middle}
+.sheet .c10{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:middle}
+.sheet .c11{font-family:Calibri,Carlito,Arial,sans-serif;font-size:16.0px;font-weight:700;color:#2E75B6;text-align:center;vertical-align:middle}
+.sheet .c12{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom}
+.sheet .c13{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-bottom:3px double #000}
+.sheet .c14{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:middle;border-top:3px double #000;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c15{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:top}
+.sheet .c16{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-top:3px double #000;border-bottom:1px solid #000}
+.sheet .c17{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom}
+.sheet .c18{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c19{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:right;vertical-align:bottom}
+.sheet .c20{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:left;vertical-align:bottom;border-bottom:1px solid #000;padding-left:5px}
+.sheet .c21{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;font-weight:700;text-align:right;vertical-align:bottom}
+.sheet .c22{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:middle;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c23{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:left;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c24{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c25{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c26{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000}
+.sheet .c27{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000}
+.sheet .c28{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:middle;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c29{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c30{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-top:1px solid #000}
+.sheet .c31{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:top}
+.sheet .c32{font-family:'Bradley Hand ITC','Segoe Script',cursive;font-size:13.3px;font-weight:700;color:#0070C0;text-align:center;vertical-align:bottom;border-bottom:1px solid #000}
+.sheet .c33{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:middle;border-bottom:1px solid #000}
+.sheet .c34{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-bottom:3px double #000}
+.sheet .c35{font-family:'Bell MT','Bell MT',Georgia,serif;font-size:14.7px;font-weight:700;text-align:center;vertical-align:middle;border-top:3px double #000}
+.sheet .c36{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:middle;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c37{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-bottom:1px solid #000}
+.sheet .c38{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-bottom:1px solid #000}
+.sheet .c39{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:left;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c40{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-top:1px solid #000;border-bottom:1px solid #000;border-left:1px solid #000;border-right:1px solid #000}
+.sheet .c41{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:middle;border-bottom:1px solid #000}
+.sheet .c42{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;text-align:left;vertical-align:bottom;border-bottom:3px double #000}
+.sheet .c43{font-family:'Bell MT','Bell MT',Georgia,serif;font-size:16.0px;font-weight:700;text-align:center;vertical-align:middle;border-top:3px double #000}
+.sheet .c44{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;font-weight:700;color:#0070C0;text-align:center;vertical-align:middle;border-top:1px solid #000;border-bottom:1px solid #000;border-right:1px solid #000}
+.sheet .c45{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:bottom;border-left:1px solid #000}
+.sheet .c46{font-family:Calibri,Carlito,Arial,sans-serif;font-size:12.0px;text-align:center;vertical-align:top;border-bottom:1px solid #000}
+.sheet .c47{font-family:Calibri,Carlito,Arial,sans-serif;font-size:14.7px;text-align:center;vertical-align:bottom;border-bottom:1px solid #000}
+.sheet .c48{font-family:'French Script MT','Segoe Script',cursive;font-size:14.7px;text-align:right;vertical-align:bottom}
+.sheet .c49{font-family:'French Script MT','Segoe Script',cursive;font-size:14.7px;text-align:left;vertical-align:bottom}
+.sheet .c50{font-family:Calibri,Carlito,Arial,sans-serif;font-size:6.7px;text-align:left;vertical-align:bottom}
+@page{size:A4 portrait;margin:0}
+@media print{header,nav,.noprint{display:none!important}body{background:#fff}main{padding:0;max-width:none}.panel{border:0}.tablewrap{max-height:none;overflow:visible}table.grid th{position:static}
+body[data-print=sheets] main>section{display:none!important}body[data-print=sheets] #sheets{display:block!important}body[data-print=sheets] .muted.foot{display:none}
+body[data-print=sheets] #sheetpages{overflow:visible}body[data-print=sheets] .page{margin:0;box-shadow:none;zoom:1;page-break-after:always;break-after:page;height:296mm;overflow:hidden}
+body[data-print=table] #sheets{display:none!important}}
+</style></head><body><header><h1>Baggage Planning & Cargo space planner</h1></header><main>
+<nav class="noprint"><button class="active" data-tab="flights">Flights & Calculations</button><button data-tab="sheets">Print Load Planning Sheets</button><button data-tab="settings">Destination PC Settings</button></nav>
+<section id="flights"><div class="panel noprint"><h2>Import and manage flights</h2><div class="row"><label>Altea PDF <input id="pdf" type="file" accept=".pdf"></label><button class="danger" id="clear">Clear flights</button><input id="search" placeholder="Search flight/destination"></div><p class="muted">Upload an Altea PDF and the flights are read and calculated automatically (it replaces the current flights). Flights with state <b>GX</b> and no booked load are cancelled and ignored. If availability is negative it is deducted from the booked load (e.g. 136 booked with &minus;2 availability = 134). <b>Booked</b> accepts the Altea text (e.g. <b>11J 117Y</b>) or just a number. <b>PC</b>: type a value to use a PC for that flight only (blue box), or leave it empty to use the destination table; <b>Save PC</b> adds it to the destination table permanently. <b>Clear flights</b> also removes the uploaded file.</p><div id="msg"></div></div>
+<div class="stats"><div class="stat"><b id="nf">0</b>Flights</div><div class="stat"><b id="nc">0</b>Complete</div><div class="stat"><b id="nw">0</b>With warnings</div><div class="stat"><b id="np">0</b>PC destinations</div></div>
+<div class="panel"><div class="row" style="justify-content:space-between"><div><h2>Flight calculations</h2><span class="muted">Edit flight, destination, aircraft, booked or PC directly; results recalculate.</span></div><div class="row noprint"><button id="printtable">Print table</button></div></div><div class="notice">Planning aid only. Verify PC weights, passenger loads and results before operational use.</div><div class="tablewrap"><table class="grid"><thead><tr><th class="noprint">Print</th><th>S.No</th><th>Flight</th><th>Dest</th><th>STD</th><th>EQP</th><th>Booked</th><th>Load</th><th>PC</th><th>W</th><th>Baggage</th><th>Extra P</th><th>Cargo space</th><th>Warnings</th><th class="noprint">Action</th></tr></thead><tbody id="flightsbody"></tbody></table></div><div class="noprint" style="display:flex;justify-content:flex-end;margin-top:10px"><button class="primary" id="mailcargo" title="Opens a new email in Outlook with the cargo space for each flight">&#9993; Email cargo space (Outlook)</button></div></div></section>
+<section id="sheets" class="hidden"><div class="panel noprint"><div class="row" style="justify-content:space-between"><div><h2>Load Planning Sheets</h2></div><div class="row"><button class="primary" id="dopdf">Download PDF (fixed A4 pages)</button><button id="doprint">Print directly from browser</button></div></div>
+<div class="row" style="margin-top:10px"><div><label>Date<br><input type="date" id="pdate"></label></div><div><label>Time<br><input id="ptime" style="width:90px"></label></div><div><label>Name (beside L/P)<br><input id="pname" style="width:150px"></label></div></div>
+<div class="muted noprint"><span id="pdfmsg"></span></div></div><div id="sheetpages"></div></section>
+<section id="settings" class="hidden"><div class="panel"><div class="row" style="justify-content:space-between"><div><h2>Destination PC weight settings</h2></div><div class="row noprint"><button id="pcout">Export PC CSV</button></div></div>
+<div class="addpc noprint"><div><label>New destination code</label><input id="newd" placeholder="e.g. COK" maxlength="5" style="width:110px;text-transform:uppercase"></div><div><label>PC weight</label><input id="newpc" type="number" step="any" placeholder="e.g. 40" style="width:110px"></div><button class="primary" id="addpc">+ Add destination</button></div>
+<div class="notice">Destination PC weights are preloaded. Edit any PC value directly and press Save. Changes are saved in this browser only.</div><div class="row noprint"><input id="pcsearch" placeholder="Search destination"></div><div class="tablewrap"><table class="grid"><thead><tr><th>Destination</th><th>PC weight</th><th>Status</th><th>Last updated</th><th class="noprint">Action</th></tr></thead><tbody id="pcbody"></tbody></table></div><details class="dd" id="exbox"><summary>Pallet exceptions <span class="muted" id="exsum"></span></summary><div class="ddbody"><p class="muted">Destinations that always get 0 pallets (aircraft 32A also forces zero pallets). Press Deactivate to switch a destination off (it stays in the list, greyed out) and Activate to switch it back on. You can also add a new one or reset to the preloaded list.</p><div id="exstat" class="row" style="margin-bottom:8px"></div><div id="exlist" class="row" style="margin-bottom:8px"></div><div class="addpc noprint"><div><label>Add exception (destination code)</label><input id="newex" placeholder="e.g. LHR" maxlength="5" style="width:110px;text-transform:uppercase"></div><button class="primary" id="addex">+ Add exception</button></div></div></details><details class="dd subtle noprint" id="setbox"><summary>Settings</summary><div class="ddbody"><p class="muted">Saved changes live in this browser only. Use these to go back to the preloaded figures.</p><div class="row" style="margin-bottom:12px"><div><label>Total M3 &ndash; 32A / 32N</label><input id="m3in" type="number" step="0.5" min="1" style="width:100px"></div><div><label>Total M3 &ndash; 32Q</label><input id="m3qin" type="number" step="0.5" min="1" style="width:100px"></div><button class="small primary" id="m3save">Save</button><button class="small" id="m3reset">Reset</button><span class="stbadge" id="m3stat"></span></div><div class="row"><button class="small subtlebtn" id="fullreset" title="Clears everything saved in this browser">Full reset (clear all saved data)</button></div></div></details></div></section>
+<p class="muted foot">Local browser app. Flights and settings are stored in this browser only.</p></main>
 <script>
-// ── State ─────────────────────────────────────────────────────────────
-let rosterByDate  = {};   // 'YYYY-MM-DD' → [{name,start,end,role}]
-let allFlights    = [];   // all parsed flights (no dispatcher)
-let staffOnDate   = [];   // staff for current date
-let unassigned    = [];   // flights not yet assigned
-
-// Allocation map: staffName → flight[]  (arrays kept alive for drag-drop)
-let allocMap = {};
-
-let rosterReady  = false;
-let flightsReady = false;
-
-let dragFlight = null;   // flight object being dragged
-let dragSrc    = null;   // source array reference
-
-// Click-to-move state
-let clickFlight   = null;  // flight selected by click
-let clickSrc      = null;  // source array for click-selected flight
-let interactMode  = 'drag'; // 'drag' or 'click'
-
-// ── Constants ─────────────────────────────────────────────────────────
-const ACS_NAMES   = ['LUCIA','JIBIN','JACK','ALEKS'];
-const LDD_NAMES   = ['AMY','JAKUB','ISOBEL','MASHA'];
-const ADMIN_NAMES = ['JOHN'];
-
-// ── Helpers ───────────────────────────────────────────────────────────
-const pad = n => String(n).padStart(2,'0');
-const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const safeId = s => String(s).replace(/[^a-zA-Z0-9]/g,'_');
-const titleCase = s => s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-
-function setStatus(id, msg, cls) {
-    const el = document.getElementById(id);
-    el.textContent = msg;
-    el.className = 'upload-status' + (cls ? ' ' + cls : '');
-}
-
-function getRole(name) {
-    const n = name.trim().toUpperCase().split(/[\s,]+/)[0];
-    if (ACS_NAMES.includes(n))   return 'ACS';
-    if (LDD_NAMES.includes(n))   return 'LDD';
-    if (ADMIN_NAMES.includes(n)) return 'ADMIN';
-    return 'Dispatcher';
-}
-
-const STATUS_WORDS = ['OFF','HOL','UL','REQ','LONG','ID','TRAINING','SHADOW','NO','OT','TRAIN','CE','QR'];
-
-function excelTimeToHHMM(val) {
-    if (val == null) return null;
-    if (val instanceof Date) return pad(val.getHours()) + ':' + pad(val.getMinutes());
-    if (typeof val === 'number' && val >= 0 && val < 1) {
-        const m = Math.round(val * 1440);
-        return pad(Math.floor(m/60)) + ':' + pad(m%60);
-    }
-    if (typeof val === 'string') {
-        const s = val.trim();
-        if (!s || s === '\u00a0') return null;
-        if (STATUS_WORDS.includes(s.toUpperCase())) return null;
-        const hit = s.replace(';',':').match(/^(\d{1,2}):(\d{2})/);
-        if (hit) return pad(+hit[1]) + ':' + pad(+hit[2]);
-    }
-    return null;
-}
-
-function isStatus(val) {
-    if (typeof val !== 'string') return false;
-    return STATUS_WORDS.includes(val.trim().toUpperCase());
-}
-
-function formatFlightTime(val) {
-    if (val == null || val === '') return 'N/A';
-    if (val instanceof Date) return pad(val.getHours()) + ':' + pad(val.getMinutes());
-    const s = String(val).trim();
-    if (!s) return 'N/A';
-    const n = parseFloat(s);
-    if (!isNaN(n) && n >= 0 && n < 1) {
-        const m = Math.round(n * 1440);
-        return pad(Math.floor(m/60)) + ':' + pad(m%60);
-    }
-    const hit = s.match(/^(\d{1,2}):(\d{2})/);
-    if (hit) return pad(+hit[1]) + ':' + pad(+hit[2]);
-    return 'N/A';
-}
-
-function toMins(hhmm) {
-    if (!hhmm || hhmm === 'N/A') return null;
-    const [h,m] = hhmm.split(':').map(Number);
-    return h*60 + m;
-}
-
-// ── Skill / Authorization Rules ──────────────────────────────────────
-// Easy to amend in future: add airlines to specialFlights, add staff entries.
-const SKILL_RULES = {
-    specialFlights: ["EY", "QR", "AC", "DL", "TS"],
-    defaultAuthorization: true,  // unlisted staff: NOT authorized for any specialFlights
-    staff: [
-        { name: "Adam",     authorizedSpecialFlights: ["EY","QR"] },
-        { name: "Tyrone",   authorizedSpecialFlights: ["EY","QR"] },
-        { name: "Andy",     authorizedSpecialFlights: ["EY","QR"] },
-        { name: "Aby",      authorizedSpecialFlights: ["EY","DL"] },
-        { name: "Rawi",     authorizedSpecialFlights: ["AC","QR"] },
-        { name: "Yuberth",  authorizedSpecialFlights: ["EY","QR"] },
-        { name: "Isobel",   authorizedSpecialFlights: ["QR","AC","DL","TS"] },
-        { name: "Amy",      authorizedSpecialFlights: ["DL"] },
-        { name: "Jakub",    authorizedSpecialFlights: ["AC","DL","QR"] },
-        { name: "Kevin",    authorizedSpecialFlights: ["AC","QR","EY","DL"] },
-        { name: "Masha",    authorizedSpecialFlights: ["AC","QR","EY","DL"] },
-        { name: "Alanna",   authorizedSpecialFlights: ["AC","DL"] },
-        { name: "Gabriele", authorizedSpecialFlights: ["EY","DL"] },
-        { name: "Dragos",   authorizedSpecialFlights: ["AC","QR"] },
-        { name: "Hamza",    authorizedSpecialFlights: ["AC","DL"] },
-        { name: "Chiko",    authorizedSpecialFlights: ["AC","DL","TS"] },
-        { name: "Dylan",    authorizedSpecialFlights: ["DL","TS"] },
-        { name: "Aoife",    authorizedSpecialFlights: ["DL"] },
-        { name: "Daniel",   authorizedSpecialFlights: ["DL"] },
-        { name: "Nelya",    authorizedSpecialFlights: ["TS"] },
-        { name: "Aaron",    authorizedSpecialFlights: ["DL"] },
-        { name: "Balint",   authorizedSpecialFlights: ["TS"] },
-        { name: "Amara",    authorizedSpecialFlights: ["DL"] },
-        { name: "Jamie",    authorizedSpecialFlights: ["TS","DL"] },
-        { name: "Sinead",   authorizedSpecialFlights: [] },
-        { name: "Hiraldo",  authorizedSpecialFlights: [] },
-        { name: "Louise",   authorizedSpecialFlights: ["DL"] }
-    ]
-};
-
-function getAirlineCode(flight) {
-    return flight.number.substring(0,2).toUpperCase();
-}
-
-// Is this dispatcher authorized to handle this flight's airline?
-// Non-special airlines: always authorized. Special airlines: must be explicitly listed.
-function isAuthorized(dispatcher, flight) {
-    const code = getAirlineCode(flight);
-    if (!SKILL_RULES.specialFlights.includes(code)) return true;  // not a special airline, no restriction
-
-    const firstName = dispatcher.name.trim().split(/[\s,]+/)[0];
-    const entry = SKILL_RULES.staff.find(s => s.name.toUpperCase() === firstName.toUpperCase());
-    if (!entry) return false; // unlisted staff: blocked from all special-airline flights
-    return entry.authorizedSpecialFlights.includes(code);
-}
-
-// ── Engagement Window ─────────────────────────────────────────────────
-// Returns { from, to } in minutes-from-midnight (may exceed 1440 for overnight spans)
-function engagementWindow(f) {
-    const sta = toMins(f.sta);
-    const std = toMins(f.std);
-
-    if (f.type === 'ARR') {
-        // Engaged STA -> STA+30
-        return { from: sta, to: sta + 30 };
-    }
-    if (f.type === 'DEP') {
-        // Engaged STD-75 -> STD
-        return { from: std - 75, to: std };
-    }
-    // BOTH (turnaround)
-    const airline = getAirlineCode(f);
-    const PREMIUM = ['EY','QR','AC'];
-    const prep = airline === 'AC' ? 45 : PREMIUM.includes(airline) ? 75 : 30;
-    let staM = sta, stdM = std;
-    // Handle overnight turnaround (STD before STA numerically means it's next day)
-    if (stdM < staM) stdM += 1440;
-    return { from: staM - prep, to: stdM };
-}
-
-// Normalize a window against a duty shift that may cross midnight.
-// Returns adjusted {from,to} shifted into the same "timeline" as shift start.
-function normalizeWindow(win, shiftStart) {
-    let { from, to } = win;
-    // Wrap into 0-1440 range first
-    from = ((from % 1440) + 1440) % 1440;
-    to   = ((to % 1440) + 1440) % 1440;
-    if (to <= from) to += 1440; // window itself crosses midnight
-    // Shift relative to shiftStart so overnight duty (e.g. start 22:00) compares correctly
-    if (from < shiftStart) { from += 1440; to += 1440; }
-    return { from, to };
-}
-
-// Does dispatcher's shift (start->end, overnight-safe) fully contain the engagement window?
-function shiftContainsWindow(dispatcher, win) {
-    const s = toMins(dispatcher.start);
-    let e = toMins(dispatcher.end);
-    if (s == null || e == null) return false;
-    if (e <= s) e += 1440; // overnight shift
-
-    const norm = normalizeWindow(win, s);
-    return norm.from >= s && norm.to <= e;
-}
-
-// Do two engagement windows overlap? (both normalized against same reference)
-function windowsOverlap(winA, winB, refStart) {
-    const a = normalizeWindow(winA, refStart);
-    const b = normalizeWindow(winB, refStart);
-    return a.from < b.to && b.from < a.to;
-}
-
-// Full eligibility check: shift covers window, no overlap with existing flights, authorized
-function dispatcherEligible(dispatcher, flight, assignedFlights) {
-    if (!flight.sta && !flight.std) return false;
-    if (flight.type === 'ARR' && (!flight.sta || flight.sta === 'N/A')) return false;
-    if (flight.type === 'DEP' && (!flight.std || flight.std === 'N/A')) return false;
-    if (flight.type === 'BOTH' && (flight.sta === 'N/A' || flight.std === 'N/A')) return false;
-
-    if (!isAuthorized(dispatcher, flight)) return false;
-
-    const win = engagementWindow(flight);
-    if (!shiftContainsWindow(dispatcher, win)) return false;
-
-    const shiftStart = toMins(dispatcher.start);
-    const existing = assignedFlights[dispatcher.name] || [];
-    for (const ef of existing) {
-        const efWin = engagementWindow(ef);
-        if (windowsOverlap(win, efWin, shiftStart)) return false;
-    }
-    return true;
-}
-
-// Primary sort time for a flight
-function flightSortTime(f) {
-    if (f.sta && f.sta !== 'N/A') return f.sta;
-    if (f.std && f.std !== 'N/A') return f.std;
-    return '99:99';
-}
-
-// ── Roster Upload ─────────────────────────────────────────────────────
-document.getElementById('rosterFile').addEventListener('change', e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    // Reset so re-uploading the same or a new file always triggers change
-    e.target.value = '';
-    const reader = new FileReader();
-    reader.onload = ev => {
-        try {
-            const wb = XLSX.read(new Uint8Array(ev.target.result), {type:'array', cellDates:true});
-            const ws = wb.Sheets[wb.SheetNames[0]];
-            const grid = XLSX.utils.sheet_to_json(ws, {header:1, defval:null, raw:true});
-            parseRoster(grid, file.name);
-        } catch(err) { setStatus('rosterStatus','✗ '+err.message,'err'); }
-    };
-    reader.readAsArrayBuffer(file);
-});
-
-function parseRoster(grid, fname) {
-    rosterByDate = {};
-
-    // Find date row (first row in top-5 with Date objects in cols 1+)
-    let dateRowIdx = -1;
-    for (let r = 0; r < Math.min(grid.length,5); r++) {
-        const row = grid[r] || [];
-        for (let c = 1; c < row.length; c++) {
-            if (row[c] instanceof Date) { dateRowIdx = r; break; }
-        }
-        if (dateRowIdx !== -1) break;
-    }
-    if (dateRowIdx === -1) { setStatus('rosterStatus','✗ Date row not found','err'); return; }
-
-    // Build column → dateKey map
-    const colDate = {};
-    const dateRow = grid[dateRowIdx];
-    for (let c = 1; c < dateRow.length; c++) {
-        const v = dateRow[c];
-        if (v instanceof Date) {
-            colDate[c] = v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate());
-        }
-    }
-
-    // Walk employee rows (rows after date row where col-0 is a non-empty string)
-    for (let r = dateRowIdx+1; r < grid.length; r++) {
-        const nameRow  = grid[r]   || [];
-        const startRow = grid[r-1] || [];
-        const cell0 = nameRow[0];
-        if (cell0 == null) continue;
-        if (cell0 instanceof Date) continue;
-        if (typeof cell0 !== 'string') continue;
-        const name = cell0.trim();
-        if (!name || name === '\u00a0') continue;
-        if (['DAY','DATE'].includes(name.toUpperCase())) continue;
-
-        const role = getRole(name);
-        if (role === 'ADMIN') continue;
-
-        for (const [colStr, dateKey] of Object.entries(colDate)) {
-            const col = +colStr;
-            const startVal = startRow[col];
-            const endVal   = nameRow[col];
-
-            if (isStatus(endVal) || isStatus(startVal)) continue;
-
-            const startT = excelTimeToHHMM(startVal);
-            const endT   = excelTimeToHHMM(endVal);
-            if (!startT && !endT) continue;
-
-            if (!rosterByDate[dateKey]) rosterByDate[dateKey] = [];
-            rosterByDate[dateKey].push({
-                name,
-                start: startT || endT,
-                end:   endT   || startT,
-                role
-            });
-        }
-    }
-
-    const days = Object.keys(rosterByDate).length;
-    const names = new Set(Object.values(rosterByDate).flat().map(s=>s.name));
-    setStatus('rosterStatus', `✓ ${names.size} staff · ${days} days`, 'ok');
-    rosterReady = true;
-
-    const dateEl = document.getElementById('dateInput');
-    dateEl.disabled = false;
-    const keys = Object.keys(rosterByDate).sort();
-    if (keys.length) {
-        dateEl.min = keys[0];
-        dateEl.max = keys[keys.length-1];
-        dateEl.value = keys[0];
-    }
-    setStatus('dateStatus','Pick a date','');
-    tryAllocate();
-}
-
-// ── Flights Upload ────────────────────────────────────────────────────
-document.getElementById('flightsFile').addEventListener('change', e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    // Reset so re-uploading the same or a new file always triggers change
-    e.target.value = '';
-    const reader = new FileReader();
-    reader.onload = ev => {
-        try {
-            const wb = XLSX.read(ev.target.result, {type:'binary'});
-            const ws = wb.Sheets[wb.SheetNames[0]];
-            const raw = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
-            parseFlights(raw, file.name);
-        } catch(err) { setStatus('flightsStatus','✗ '+err.message,'err'); }
-    };
-    reader.readAsBinaryString(file);
-});
-
-function parseFlights(raw, fname) {
-    allFlights = [];
-    let fid = 0;
-    for (let i = 1; i < raw.length; i++) {
-        const row = raw[i];
-        const arrFl  = String(row[1]||'').trim();
-        const arrFr  = String(row[2]||'').trim();
-        const sta    = formatFlightTime(row[3]);
-        const depFl  = String(row[4]||'').trim();
-        const depTo  = String(row[5]||'').trim();
-        const std    = formatFlightTime(row[6]);
-
-        if (!arrFl && !depFl) continue;
-
-        if (arrFl && depFl) {
-            allFlights.push({id:`F${fid++}`, number:`${arrFl}/${depFl}`, type:'BOTH', from:arrFr, to:depTo, sta, std});
-        } else if (arrFl) {
-            allFlights.push({id:`F${fid++}`, number:arrFl, type:'ARR', from:arrFr, to:'N/A', sta, std:'N/A'});
-        } else {
-            allFlights.push({id:`F${fid++}`, number:depFl, type:'DEP', from:'N/A', to:depTo, sta:'N/A', std});
-        }
-    }
-    setStatus('flightsStatus', `✓ ${allFlights.length} flights loaded`, 'ok');
-    flightsReady = true;
-    tryAllocate();
-}
-
-// ── Date Change ───────────────────────────────────────────────────────
-document.getElementById('dateInput').addEventListener('change', tryAllocate);
-document.getElementById('lddSelect').addEventListener('change', tryAllocate);
-
-// ── Allocation Engine ─────────────────────────────────────────────────
-function tryAllocate() {
-    const dateVal = document.getElementById('dateInput').value;
-    if (!rosterReady || !flightsReady || !dateVal) return;
-    if (!rosterByDate[dateVal]) {
-        setStatus('dateStatus','⚠ No staff data for this date','err');
-        return;
-    }
-    setStatus('dateStatus', '✓ ' + dateVal, 'ok');
-
-    staffOnDate = JSON.parse(JSON.stringify(rosterByDate[dateVal]));
-
-    const acsStaff = staffOnDate.filter(s => s.role === 'ACS');
-
-    // LDD candidates working today
-    const lddCandidates = staffOnDate.filter(s => s.role === 'LDD');
-
-    // Populate LDD selector with staff working today
-    const lddCard   = document.getElementById('lddCard');
-    const lddSelect = document.getElementById('lddSelect');
-    if (lddCandidates.length > 0) {
-        lddCard.style.display = '';
-        // Rebuild options preserving current selection if still valid
-        const prevVal = lddSelect.value;
-        lddSelect.innerHTML = '<option value="">-- Pick LDD staff --</option>';
-        lddCandidates.forEach(s => {
-            const opt = document.createElement('option');
-            opt.value = s.name;
-            opt.textContent = titleCase(s.name);
-            lddSelect.appendChild(opt);
-        });
-        // Restore previous selection if still valid
-        if (prevVal && lddCandidates.find(s => s.name === prevVal)) lddSelect.value = prevVal;
-    } else {
-        lddCard.style.display = 'none';
-    }
-
-    // Determine who is LDD: selected staff member, else none yet (wait for selection)
-    const chosenLDD = lddSelect.value;
-    let lddStaff = [];
-    lddCandidates.forEach(s => {
-        if (s.name === chosenLDD) lddStaff.push(s);
-        else s.role = 'Dispatcher';
-    });
-
-    if (lddCandidates.length > 0 && !chosenLDD) {
-        setStatus('lddStatus', '⚠ Please select LDD staff', 'err');
-    } else if (chosenLDD) {
-        setStatus('lddStatus', `✓ ${titleCase(chosenLDD)} is on LDD`, 'ok');
-    }
-
-    const dispatchers = staffOnDate.filter(s => s.role === 'Dispatcher');
-
-    // Reset allocation map with live arrays
-    allocMap = {};
-    [...acsStaff, ...dispatchers, ...lddStaff].forEach(s => { allocMap[s.name] = []; });
-
-    unassigned = [];
-    runAllocation(dispatchers, false);
-    renderAll(acsStaff, dispatchers, lddStaff);
-    // Show Redo button after first allocation
-    document.getElementById('redoBtn').style.display = '';
-    // Store dispatchers for redo
-    _lastDispatchers = dispatchers;
-    _lastAcs = acsStaff;
-    _lastLdd = lddStaff;
-}
-
-let _lastDispatchers = [], _lastAcs = [], _lastLdd = [];
-
-function redoAllocation() {
-    if (!_lastDispatchers.length) return;
-    // Reset allocMap
-    allocMap = {};
-    [..._lastAcs, ..._lastDispatchers, ..._lastLdd].forEach(s => { allocMap[s.name] = []; });
-    unassigned = [];
-    runAllocation(_lastDispatchers, true);  // isRedo=true → shuffled
-    renderAll(_lastAcs, _lastDispatchers, _lastLdd);
-}
-
-// ── Avoidance pairs (hard rule: these combos never go to same dispatcher) ──
-const AVOIDANCE_PAIRS = [
-    { after: 'TP1327', avoid: ['QR19','QR20'], sendUnassigned: true  },
-    { after: 'EY46',   avoid: ['DL44'],        sendUnassigned: false }
-    // Add more pairs here in future: { after: 'XX123', avoid: ['YY456'], sendUnassigned: true/false }
-];
-
-// Check if dispatcher has a flight from the 'after' list that would block 'flightNum'
-function isBlockedByAvoidance(dispatcher, flightNum) {
-    const assignedNums = (allocMap[dispatcher.name] || []).map(f => {
-        // For BOTH flights the number is like "TP1327/TP1328" — check both parts
-        return f.number.split('/');
-    }).flat().map(n => n.trim().toUpperCase());
-
-    for (const pair of AVOIDANCE_PAIRS) {
-        const avoidUpper = pair.avoid.map(x => x.toUpperCase());
-        if (!avoidUpper.includes(flightNum.toUpperCase())) continue;
-        // This flight is in the avoid list — check if dispatcher has the 'after' flight
-        if (assignedNums.includes(pair.after.toUpperCase())) return { blocked: true, sendUnassigned: pair.sendUnassigned };
-    }
-    return { blocked: false };
-}
-
-// Get the primary flight number from a flight object (first part for BOTH)
-function primaryFlightNum(f) { return f.number.split('/')[0].trim(); }
-
-// Shuffle array in place (Fisher-Yates) — used for Redo
-function shuffle(arr) {
-    for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-}
-
-// ── Core allocation engine ────────────────────────────────────────────
-function runAllocation(dispatchers, isRedo) {
-
-    // ── Helper: does flight count toward fair share? (DEP or BOTH) ──
-    const isDepOrBoth = f => f.type === 'DEP' || f.type === 'BOTH';
-
-    // ── Fair share unit count per dispatcher ──
-    // QR17/18 = 1 unit, QR19/20 = 1 unit (pairs counted as 1 each)
-    const QR_COMBO = ['QR17','QR18','QR19','QR20'];
-    const QR_PAIR_A = ['QR17','QR18'];
-    const QR_PAIR_B = ['QR19','QR20'];
-
-    function flightMatchesNum(f, num) {
-        return f.number.split('/').map(n=>n.trim().toUpperCase()).includes(num.toUpperCase());
-    }
-    function isQRPairA(f) { return QR_PAIR_A.some(n => flightMatchesNum(f,n)); }
-    function isQRPairB(f) { return QR_PAIR_B.some(n => flightMatchesNum(f,n)); }
-
-    // Fair share unit weight: QR pair flights count as 0.5 each (pair=1 unit together)
-    function fairShareWeight(f) {
-        if (!isDepOrBoth(f)) return 0;
-        if (isQRPairA(f) || isQRPairB(f)) return 0.5;
-        return 1;
-    }
-
-    // Fair share score for a dispatcher
-    function fairScore(dName) {
-        return (allocMap[dName] || []).reduce((s,f) => s + fairShareWeight(f), 0);
-    }
-
-    // Total fair-share units across all DEP/BOTH flights
-    const totalDepBoth = allFlights.filter(isDepOrBoth);
-    // QR pairs count as 1 unit per pair
-    const qrPairAFlights = totalDepBoth.filter(isQRPairA);
-    const qrPairBFlights = totalDepBoth.filter(isQRPairB);
-    const totalUnits = totalDepBoth.reduce((s,f) => s + fairShareWeight(f), 0);
-    const fairShare = dispatchers.length > 0 ? totalUnits / dispatchers.length : 0;
-    // Max allowed per dispatcher (ceil so some get +1 when it doesn't divide evenly)
-    const maxShare = Math.ceil(fairShare);
-
-    // ── Priority rank ──
-    function priorityRank(f) {
-        const airline = getAirlineCode(f);
-        if (['EY','AC','QR'].includes(airline))                         return 0;
-        if (airline === 'DL' && f.type === 'DEP')                       return 0;
-        if (f.type === 'BOTH' || f.type === 'DEP')                      return 1;
-        if (f.type === 'ARR' && (airline === 'HU' || airline === 'DL')) return 3;
-        return 2; // other ARR
-    }
-
-    const sorted = [...allFlights].sort((a,b) => {
-        const pa = priorityRank(a), pb = priorityRank(b);
-        if (pa !== pb) return pa - pb;
-        return flightSortTime(a).localeCompare(flightSortTime(b));
-    });
-
-    // ── PREFERENCE P1: QR pairing (QR17/18/19/20 all to one dispatcher) ──
-    const qrComboFlights = sorted.filter(f => QR_COMBO.some(n => flightMatchesNum(f,n)));
-    let qrLockedIds = new Set();
-
-    if (qrComboFlights.length > 0) {
-        let dispList = [...dispatchers];
-        if (isRedo) shuffle(dispList);
-        let allFourDone = false;
-
-        // Try all 4 to one dispatcher
-        for (const d of dispList) {
-            const tempArr = [];
-            let canDoAll = true;
-            for (const f of qrComboFlights) {
-                if (!isAuthorized(d, f)) { canDoAll = false; break; }
-                const win = engagementWindow(f);
-                if (!shiftContainsWindow(d, win)) { canDoAll = false; break; }
-                const overlap = tempArr.some(ef => windowsOverlap(win, engagementWindow(ef), toMins(d.start)));
-                if (overlap) { canDoAll = false; break; }
-                tempArr.push(f);
-            }
-            if (canDoAll) {
-                qrComboFlights.forEach(f => { allocMap[d.name].push({...f}); qrLockedIds.add(f.id); });
-                allFourDone = true;
-                break;
-            }
-        }
-
-        // Fallback: QR17/18 to one, QR19/20 to another
-        if (!allFourDone) {
-            const pairAFlights = qrComboFlights.filter(isQRPairA);
-            const pairBFlights = qrComboFlights.filter(isQRPairB);
-            let dispList2 = [...dispatchers];
-            if (isRedo) shuffle(dispList2);
-            let pairsDone = false;
-
-            for (const da of dispList2) {
-                const tempA = [];
-                let canA = pairAFlights.every(f => {
-                    if (!isAuthorized(da,f)) return false;
-                    const win = engagementWindow(f);
-                    if (!shiftContainsWindow(da,win)) return false;
-                    if (tempA.some(ef => windowsOverlap(win,engagementWindow(ef),toMins(da.start)))) return false;
-                    tempA.push(f); return true;
-                });
-                if (!canA) continue;
-
-                for (const db of dispList2) {
-                    if (db.name === da.name) continue;
-                    const tempB = [];
-                    let canB = pairBFlights.every(f => {
-                        if (!isAuthorized(db,f)) return false;
-                        const win = engagementWindow(f);
-                        if (!shiftContainsWindow(db,win)) return false;
-                        if (tempB.some(ef => windowsOverlap(win,engagementWindow(ef),toMins(db.start)))) return false;
-                        tempB.push(f); return true;
-                    });
-                    if (canB) {
-                        pairAFlights.forEach(f => { allocMap[da.name].push({...f}); qrLockedIds.add(f.id); });
-                        pairBFlights.forEach(f => { allocMap[db.name].push({...f}); qrLockedIds.add(f.id); });
-                        pairsDone = true; break;
-                    }
-                }
-                if (pairsDone) break;
-            }
-        }
-    }
-
-    // ── PREFERENCE P2: DL176/DL177 pairing ──
-    const DL_PAIR = ['DL176','DL177'];
-    const dlPairFlights = sorted.filter(f => DL_PAIR.some(n => flightMatchesNum(f,n)));
-    let dlLockedIds = new Set();
-
-    if (dlPairFlights.length >= 2) {
-        let dispList = [...dispatchers];
-        if (isRedo) shuffle(dispList);
-        for (const d of dispList) {
-            const tempArr = [];
-            let canDo = true;
-            for (const f of dlPairFlights) {
-                if (!isAuthorized(d,f)) { canDo = false; break; }
-                const win = engagementWindow(f);
-                if (!shiftContainsWindow(d,win)) { canDo = false; break; }
-                if (tempArr.some(ef => windowsOverlap(win,engagementWindow(ef),toMins(d.start)))) { canDo = false; break; }
-                tempArr.push(f);
-            }
-            if (canDo) {
-                dlPairFlights.forEach(f => { allocMap[d.name].push({...f}); dlLockedIds.add(f.id); });
-                break;
-            }
-        }
-    }
-
-    // ── DL concentration: track 2 primary DL dispatchers ──
-    const dlAuthorizedDisp = dispatchers.filter(d =>
-        isAuthorized(d, {number:'DL000', type:'DEP', sta:'N/A', std:'12:00'}));
-    const dlPrimaryDisps = new Set();
-    // Pre-seed: if DL pair was assigned, that dispatcher is a primary DL dispatcher
-    dispatchers.forEach(d => {
-        if ((allocMap[d.name]||[]).some(f => getAirlineCode(f)==='DL')) dlPrimaryDisps.add(d.name);
-    });
-
-    // ── Mark all pre-assigned flights ──
-    const alreadyAssignedIds = new Set([...qrLockedIds, ...dlLockedIds]);
-
-    // ── Separate remaining flights into DEP/BOTH and ARR ──
-    const remainingDepBoth = sorted.filter(f => isDepOrBoth(f) && !alreadyAssignedIds.has(f.id));
-    const remainingArr     = sorted.filter(f => !isDepOrBoth(f) && !alreadyAssignedIds.has(f.id));
-
-    // ── MAIN LOOP: DEP/BOTH first (fair share), then ARR ──
-    function assignFlight(flight) {
-        const airline    = getAirlineCode(flight);
-        const flightNum  = primaryFlightNum(flight).toUpperCase();
-        const isDep      = isDepOrBoth(flight);
-        const weight     = fairShareWeight(flight);
-
-        let eligible = dispatchers.filter(d => dispatcherEligible(d, flight, allocMap));
-        if (eligible.length === 0) { unassigned.push({...flight}); return; }
-
-        // Apply avoidance rules
-        let filtered = eligible.filter(d => !isBlockedByAvoidance(d, flightNum).blocked);
-        if (filtered.length === 0) {
-            const hardBlock = AVOIDANCE_PAIRS.some(p =>
-                p.avoid.map(x=>x.toUpperCase()).includes(flightNum) && p.sendUnassigned);
-            if (hardBlock) { unassigned.push({...flight}); return; }
-            filtered = eligible; // last resort fallback
-        }
-        eligible = filtered;
-
-        // Fair share filter for DEP/BOTH: exclude dispatchers already at max share
-        if (isDep) {
-            const underMax = eligible.filter(d => fairScore(d.name) + weight <= maxShare);
-            if (underMax.length > 0) eligible = underMax;
-            // else everyone is at max — still assign to least loaded
-        }
-
-        // DL concentration preference
-        if (airline === 'DL') {
-            if (dlPrimaryDisps.size < 2) {
-                const dlFirst   = eligible.filter(d => dlAuthorizedDisp.some(x=>x.name===d.name) && !dlPrimaryDisps.has(d.name));
-                const dlAlready = eligible.filter(d => dlPrimaryDisps.has(d.name));
-                const preferred = [...dlAlready, ...dlFirst];
-                if (preferred.length > 0) eligible = preferred;
-            } else {
-                const primary = eligible.filter(d => dlPrimaryDisps.has(d.name));
-                if (primary.length > 0) eligible = primary;
-            }
-        }
-
-        // Sort by fair score (least loaded first), shuffle within ties for variety on Redo
-        eligible.sort((a,b) => {
-            const diff = fairScore(a.name) - fairScore(b.name);
-            if (diff !== 0) return diff;
-            return isRedo ? (Math.random() < 0.5 ? -1 : 1) : 0;
-        });
-
-        const best = eligible[0];
-        if (airline === 'DL') dlPrimaryDisps.add(best.name);
-        allocMap[best.name].push({...flight});
-    }
-
-    remainingDepBoth.forEach(assignFlight);
-    remainingArr.forEach(assignFlight);
-}
-
-// ── Render ────────────────────────────────────────────────────────────
-function renderAll(acsStaff, dispatchers, lddStaff) {
-    const main = document.getElementById('mainArea');
-    main.innerHTML = '';
-
-    if (acsStaff.length) {
-        main.appendChild(makeDivider('ACS', 'd-acs'));
-        acsStaff.forEach(s => main.appendChild(makeRow(s,'sl-acs','ACS','rb-acs')));
-    }
-    if (dispatchers.length) {
-        main.appendChild(makeDivider('Dispatchers','d-dispatcher'));
-        [...dispatchers].sort((a,b)=>(a.start||'').localeCompare(b.start||''))
-            .forEach(s => main.appendChild(makeRow(s,'sl-dispatcher','Dispatcher','rb-dispatcher')));
-    }
-    if (lddStaff.length) {
-        main.appendChild(makeDivider('LDD','d-ldd'));
-        lddStaff.forEach(s => main.appendChild(makeRow(s,'sl-ldd','LDD','rb-ldd')));
-    }
-
-    main.appendChild(makeUnassignedSection());
-    updateSummary(acsStaff, dispatchers, lddStaff);
-}
-
-function makeDivider(label, cls) {
-    const d = document.createElement('div');
-    d.className = 'divider';
-    d.innerHTML = `<span class="divider-label ${cls}">${label}</span><div class="divider-line"></div>`;
-    return d;
-}
-
-function makeRow(staff, labelCls, roleLabel, badgeCls) {
-    const flightArr = allocMap[staff.name];  // live array reference
-
-    const row = document.createElement('div');
-    row.className = 'staff-row';
-    row.dataset.name = staff.name;
-
-    // Left label
-    const label = document.createElement('div');
-    label.className = `staff-label ${labelCls}`;
-    label.innerHTML = `
-        <div class="staff-name">${esc(titleCase(staff.name))}</div>
-        <div class="staff-times">${staff.start||'--:--'} – ${staff.end||'--:--'}</div>
-        <span class="role-badge ${badgeCls}">${roleLabel}</span>
-        <span class="flights-pill" id="pill-${safeId(staff.name)}">
-            ${flightArr.length} flight${flightArr.length!==1?'s':''}
-        </span>`;
-
-    // Right flights container
-    const fc = document.createElement('div');
-    fc.className = 'flights-container';
-    fc._flights = flightArr;   // store live array on element
-
-    fc.addEventListener('dragover', e => { if (interactMode==='drag') { e.preventDefault(); fc.classList.add('over'); } });
-    fc.addEventListener('dragleave', ()  => fc.classList.remove('over'));
-    fc.addEventListener('drop', e => {
-        if (interactMode !== 'drag') return;
-        e.preventDefault();
-        fc.classList.remove('over');
-        moveFlightTo(flightArr, staff.name);
-    });
-    fc.addEventListener('click', e => {
-        if (interactMode !== 'click' || !clickFlight) return;
-        e.stopPropagation();
-        moveFlightTo(flightArr, staff.name);
-        cancelClickMove();
-    });
-
-    renderFC(fc);
-
-    row.appendChild(label);
-    row.appendChild(fc);
-    return row;
-}
-
-function renderFC(fc) {
-    fc.innerHTML = '';
-    const arr = fc._flights;
-    if (!arr || arr.length === 0) {
-        const hint = document.createElement('div');
-        hint.className = 'drop-hint';
-        hint.textContent = 'Drop flights here';
-        fc.appendChild(hint);
-        return;
-    }
-    const sorted = [...arr].sort((a,b) => flightSortTime(a).localeCompare(flightSortTime(b)));
-    sorted.forEach(f => fc.appendChild(makeTile(f, arr)));
-}
-
-function makeUnassignedSection() {
-    const sec = document.createElement('div');
-    sec.className = 'unassigned-section';
-
-    const hdr = document.createElement('div');
-    hdr.className = 'unassigned-header';
-    hdr.innerHTML = `⚠️ Unassigned Flights <span class="unassigned-count" id="unassignedCount">${unassigned.length}</span>`;
-
-    const uf = document.createElement('div');
-    uf.className = 'unassigned-flights';
-    uf.id = 'unassignedDiv';
-    uf._flights = unassigned;
-
-    uf.addEventListener('dragover', e => { if (interactMode==='drag') { e.preventDefault(); uf.classList.add('over'); } });
-    uf.addEventListener('dragleave', ()  => uf.classList.remove('over'));
-    uf.addEventListener('drop', e => {
-        if (interactMode !== 'drag') return;
-        e.preventDefault();
-        uf.classList.remove('over');
-        moveFlightTo(unassigned, null);
-    });
-    uf.addEventListener('click', e => {
-        if (interactMode !== 'click' || !clickFlight) return;
-        e.stopPropagation();
-        moveFlightTo(unassigned, null);
-        cancelClickMove();
-    });
-
-    renderUF(uf);
-
-    sec.appendChild(hdr);
-    sec.appendChild(uf);
-    return sec;
-}
-
-function renderUF(uf) {
-    uf.innerHTML = '';
-    if (unassigned.length === 0) {
-        const msg = document.createElement('div');
-        msg.className = 'all-done';
-        msg.textContent = '✓ All flights assigned!';
-        uf.appendChild(msg);
-        return;
-    }
-    const sorted = [...unassigned].sort((a,b) => flightSortTime(a).localeCompare(flightSortTime(b)));
-    sorted.forEach(f => uf.appendChild(makeTile(f, unassigned)));
-}
-
-// ── Flight Tile ───────────────────────────────────────────────────────
-function makeTile(flight, srcArr) {
-    const tile = document.createElement('div');
-    tile.className = 'flight-tile';
-    tile.draggable = (interactMode === 'drag');
-    if (interactMode === 'click') tile.classList.add('click-mode');
-
-    const typeCls  = flight.type==='ARR'?'t-arr':flight.type==='DEP'?'t-dep':'t-both';
-    const typeIcon = flight.type==='ARR'?'🔻 ARR':flight.type==='DEP'?'🔺 DEP':'🔄 T/A';
-    let timeStr = flight.type==='ARR' ? `STA ${flight.sta}`
-                : flight.type==='DEP' ? `STD ${flight.std}`
-                : `${flight.sta} / ${flight.std}`;
-
-    tile.innerHTML = `
-        <div class="fn">${esc(flight.number)}</div>
-        <div class="ftyp ${typeCls}">${typeIcon}</div>
-        <div class="ftime">${timeStr}</div>`;
-
-    // ── Drag mode events ──
-    tile.addEventListener('dragstart', () => {
-        if (interactMode !== 'drag') return;
-        dragFlight = flight;
-        dragSrc    = srcArr;
-        setTimeout(() => tile.classList.add('dragging'), 0);
-    });
-    tile.addEventListener('dragend', () => {
-        tile.classList.remove('dragging');
-        document.querySelectorAll('.flight-tile').forEach(t => t.classList.remove('drag-over'));
-        dragFlight = null;
-        dragSrc    = null;
-    });
-    tile.addEventListener('dragover', e => {
-        if (interactMode !== 'drag') return;
-        if (dragFlight && dragFlight.id !== flight.id) { e.preventDefault(); tile.classList.add('drag-over'); }
-    });
-    tile.addEventListener('dragleave', () => tile.classList.remove('drag-over'));
-    tile.addEventListener('drop', e => {
-        if (interactMode !== 'drag') return;
-        e.stopPropagation();
-        tile.classList.remove('drag-over');
-        if (dragFlight && dragFlight.id !== flight.id) swapFlights(flight, srcArr);
-    });
-
-    // ── Click mode events ──
-    tile.addEventListener('click', e => {
-        if (interactMode !== 'click') return;
-        e.stopPropagation();
-
-        if (clickFlight && clickFlight.id === flight.id) {
-            // Re-click same tile = cancel
-            cancelClickMove();
-            return;
-        }
-
-        if (clickFlight) {
-            // Another tile is selected — swap them
-            swapFlights(flight, srcArr);
-            cancelClickMove();
-            return;
-        }
-
-        // Select this tile
-        clickFlight = flight;
-        clickSrc    = srcArr;
-        tile.classList.add('click-selected');
-        // Highlight all drop zones
-        document.querySelectorAll('.flights-container, .unassigned-flights')
-            .forEach(fc => fc.classList.add('click-target'));
-    });
-
-    return tile;
-}
-
-// ── Drag Logic ────────────────────────────────────────────────────────
-function moveFlightTo(targetArr, staffName) {
-    // Works for both drag and click modes
-    const srcFlight = dragFlight || clickFlight;
-    const src       = dragSrc    || clickSrc;
-    if (!srcFlight || !src) return;
-    if (src === targetArr) { cancelClickMove(); return; }
-
-    const idx = src.findIndex(f => f.id === srcFlight.id);
-    if (idx === -1) return;
-    src.splice(idx, 1);
-    targetArr.push(srcFlight);
-
-    dragFlight = null; dragSrc = null;
-    refresh();
-}
-
-function swapFlights(targetFlight, targetArr) {
-    // Works for both drag and click modes
-    const srcFlight = dragFlight || clickFlight;
-    const src       = dragSrc    || clickSrc;
-    if (!srcFlight || !src) return;
-
-    const di = src.findIndex(f => f.id === srcFlight.id);
-    const ti = targetArr.findIndex(f => f.id === targetFlight.id);
-    if (di === -1 || ti === -1) return;
-
-    if (src === targetArr) {
-        [src[di], targetArr[ti]] = [targetArr[ti], src[di]];
-    } else {
-        const tmp  = src[di];
-        src[di]    = targetArr[ti];
-        targetArr[ti] = tmp;
-    }
-    dragFlight = null; dragSrc = null;
-    refresh();
-}
-
-function cancelClickMove() {
-    clickFlight = null;
-    clickSrc    = null;
-    document.querySelectorAll('.flight-tile').forEach(t => t.classList.remove('click-selected'));
-    document.querySelectorAll('.flights-container, .unassigned-flights').forEach(fc => fc.classList.remove('click-target'));
-}
-
-// ── Refresh (after drag) ──────────────────────────────────────────────
-// Re-renders only flight containers and pills — no full re-render
-function refresh() {
-    document.querySelectorAll('.staff-row').forEach(row => {
-        const fc = row.querySelector('.flights-container');
-        if (fc && fc._flights) {
-            renderFC(fc);
-            const sName = row.dataset.name;
-            const pill = document.getElementById('pill-' + safeId(sName));
-            if (pill) {
-                const n = fc._flights.length;
-                pill.textContent = n + ' flight' + (n!==1?'s':'');
-            }
-        }
-    });
-
-    const uf = document.getElementById('unassignedDiv');
-    if (uf) { uf._flights = unassigned; renderUF(uf); }
-
-    const cnt = document.getElementById('unassignedCount');
-    if (cnt) cnt.textContent = unassigned.length;
-
-    const chip = document.getElementById('chipUnassigned');
-    if (chip) {
-        chip.textContent = unassigned.length + ' Unassigned';
-        chip.style.display = unassigned.length > 0 ? '' : 'none';
-    }
-}
-
-// ── Mode Toggle ───────────────────────────────────────────────────────
-function setMode(mode) {
-    interactMode = mode;
-    cancelClickMove();
-    document.getElementById('btnDragMode').classList.toggle('active',  mode === 'drag');
-    document.getElementById('btnClickMode').classList.toggle('active', mode === 'click');
-    // Update tile draggable attribute and cursor
-    document.querySelectorAll('.flight-tile').forEach(t => {
-        t.draggable = (mode === 'drag');
-        t.classList.toggle('click-mode', mode === 'click');
-    });
-}
-
-// ESC key cancels click-mode selection
-document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') cancelClickMove();
-});
-
-// ── Summary ───────────────────────────────────────────────────────────
-function updateSummary(acs, disp, ldd) {
-    document.getElementById('chipACS').textContent     = `${acs.length} ACS`;
-    document.getElementById('chipDisp').textContent    = `${disp.length} Dispatchers`;
-    document.getElementById('chipLDD').textContent     = `${ldd.length} LDD`;
-    document.getElementById('chipFlights').textContent = `${allFlights.length} Flights`;
-    document.getElementById('summaryStrip').classList.add('on');
-    const chip = document.getElementById('chipUnassigned');
-    chip.textContent = unassigned.length + ' Unassigned';
-    chip.style.display = unassigned.length > 0 ? '' : 'none';
-}
-
-// ── Export / Email ────────────────────────────────────────────────────
-// Uses the browser's native print dialog (choose "Save as PDF") so the
-// current on-screen allocation — including any manual drag-and-drop
-// adjustments — is exactly what gets exported.
-function exportToPdf() {
-    if (!selectedDateForExport()) {
-        alert('Please select a date and load flights before exporting.');
-        return;
-    }
-    const oldTitle = document.title;
-    document.title = 'Flight Allocation - ' + (document.getElementById('dateInput').value || 'Roster');
-    window.print();
-    document.title = oldTitle;
-}
-
-function selectedDateForExport() {
-    return document.getElementById('dateInput').value && allFlights.length > 0;
-}
-
-// Opens Outlook (via mailto:) with a pre-filled subject/body.
-// Browsers cannot auto-attach files for security reasons, so this
-// reminds the user to save the PDF (via Export) and attach it manually.
-function emailViaOutlook() {
-    const dateVal = document.getElementById('dateInput').value || '';
-    const subject = encodeURIComponent('Flight Allocation Roster - ' + dateVal);
-    const body = encodeURIComponent(
-        'Hi,\n\nPlease find attached the flight allocation roster for ' + dateVal + '.\n\n' +
-        '(Tip: click "Export as PDF" first, save the file, then attach it here before sending.)\n\nThanks.'
-    );
-    window.location.href = `mailto:?subject=${subject}&body=${body}`;
-}
-</script>
-
-</body>
-</html>
+const LOGO="data:image/jpeg;base64,/9j/4AAQSkZJRgABAgEASABIAAD/7QAsUGhvdG9zaG9wIDMuMAA4QklNA+0AAAAAABAASAAAAAEAAQBIAAAAAQAB/+E3xmh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8APD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4KPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMxMTEgNzkuMTU4MzY2LCAyMDE1LzA5LzI1LTAxOjEyOjAwICAgICAgICAiPgogICA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPgogICAgICA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIgogICAgICAgICAgICB4bWxuczpkYz0iaHR0cDovL3B1cmwub3JnL2RjL2VsZW1lbnRzLzEuMS8iCiAgICAgICAgICAgIHhtbG5zOnhtcD0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wLyIKICAgICAgICAgICAgeG1sbnM6eG1wR0ltZz0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL2cvaW1nLyIKICAgICAgICAgICAgeG1sbnM6eG1wTU09Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9tbS8iCiAgICAgICAgICAgIHhtbG5zOnN0UmVmPSJodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvc1R5cGUvUmVzb3VyY2VSZWYjIgogICAgICAgICAgICB4bWxuczpzdEV2dD0iaHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL3NUeXBlL1Jlc291cmNlRXZlbnQjIgogICAgICAgICAgICB4bWxuczppbGx1c3RyYXRvcj0iaHR0cDovL25zLmFkb2JlLmNvbS9pbGx1c3RyYXRvci8xLjAvIgogICAgICAgICAgICB4bWxuczpwZGY9Imh0dHA6Ly9ucy5hZG9iZS5jb20vcGRmLzEuMy8iPgogICAgICAgICA8ZGM6Zm9ybWF0PmltYWdlL2pwZWc8L2RjOmZvcm1hdD4KICAgICAgICAgPGRjOnRpdGxlPgogICAgICAgICAgICA8cmRmOkFsdD4KICAgICAgICAgICAgICAgPHJkZjpsaSB4bWw6bGFuZz0ieC1kZWZhdWx0Ij5LQUMgVmVydGljYWwgTG9nbzwvcmRmOmxpPgogICAgICAgICAgICA8L3JkZjpBbHQ+CiAgICAgICAgIDwvZGM6dGl0bGU+CiAgICAgICAgIDx4bXA6TWV0YWRhdGFEYXRlPjIwMTctMDMtMjhUMTU6MjI6MDQrMDM6MDA8L3htcDpNZXRhZGF0YURhdGU+CiAgICAgICAgIDx4bXA6TW9kaWZ5RGF0ZT4yMDE3LTAzLTI4VDEyOjIyOjA3WjwveG1wOk1vZGlmeURhdGU+CiAgICAgICAgIDx4bXA6Q3JlYXRlRGF0ZT4yMDE3LTAzLTI4VDE1OjIyOjA0KzAzOjAwPC94bXA6Q3JlYXRlRGF0ZT4KICAgICAgICAgPHhtcDpDcmVhdG9yVG9vbD5BZG9iZSBJbGx1c3RyYXRvciBDQyAyMDE1IChNYWNpbnRvc2gpPC94bXA6Q3JlYXRvclRvb2w+CiAgICAgICAgIDx4bXA6VGh1bWJuYWlscz4KICAgICAgICAgICAgPHJkZjpBbHQ+CiAgICAgICAgICAgICAgIDxyZGY6bGkgcmRmOnBhcnNlVHlwZT0iUmVzb3VyY2UiPgogICAgICAgICAgICAgICAgICA8eG1wR0ltZzp3aWR0aD4yNTY8L3htcEdJbWc6d2lkdGg+CiAgICAgICAgICAgICAgICAgIDx4bXBHSW1nOmhlaWdodD4xNDA8L3htcEdJbWc6aGVpZ2h0PgogICAgICAgICAgICAgICAgICA8eG1wR0ltZzpmb3JtYXQ+SlBFRzwveG1wR0ltZzpmb3JtYXQ+CiAgICAgICAgICAgICAgICAgIDx4bXBHSW1nOmltYWdlPi85ai80QUFRU2taSlJnQUJBZ0VBU0FCSUFBRC83UUFzVUdodmRHOXphRzl3SURNdU1BQTRRa2xOQSswQUFBQUFBQkFBU0FBQUFBRUEmI3hBO0FRQklBQUFBQVFBQi8rNEFEa0ZrYjJKbEFHVEFBQUFBQWYvYkFJUUFCZ1FFQkFVRUJnVUZCZ2tHQlFZSkN3Z0dCZ2dMREFvS0N3b0smI3hBO0RCQU1EQXdNREF3UURBNFBFQThPREJNVEZCUVRFeHdiR3hzY0h4OGZIeDhmSHg4Zkh3RUhCd2NOREEwWUVCQVlHaFVSRlJvZkh4OGYmI3hBO0h4OGZIeDhmSHg4Zkh4OGZIeDhmSHg4Zkh4OGZIeDhmSHg4Zkh4OGZIeDhmSHg4Zkh4OGZIeDhmSHg4Zi84QUFFUWdBakFFQUF3RVImI3hBO0FBSVJBUU1SQWYvRUFhSUFBQUFIQVFFQkFRRUFBQUFBQUFBQUFBUUZBd0lHQVFBSENBa0tDd0VBQWdJREFRRUJBUUVBQUFBQUFBQUEmI3hBO0FRQUNBd1FGQmdjSUNRb0xFQUFDQVFNREFnUUNCZ2NEQkFJR0FuTUJBZ01SQkFBRklSSXhRVkVHRTJFaWNZRVVNcEdoQnhXeFFpUEImI3hBO1V0SGhNeFppOENSeWd2RWxRelJUa3FLeVkzUENOVVFuazZPek5oZFVaSFREMHVJSUpvTUpDaGdaaEpSRlJxUzBWdE5WS0JyeTQvUEUmI3hBOzFPVDBaWFdGbGFXMXhkWGw5V1oyaHBhbXRzYlc1dlkzUjFkbmQ0ZVhwN2ZIMStmM09FaFlhSGlJbUtpNHlOam8rQ2s1U1ZscGVZbVomI3hBO3FibkoyZW41S2pwS1dtcDZpcHFxdXNyYTZ2b1JBQUlDQVFJREJRVUVCUVlFQ0FNRGJRRUFBaEVEQkNFU01VRUZVUk5oSWdaeGdaRXkmI3hBO29iSHdGTUhSNFNOQ0ZWSmljdkV6SkRSRGdoYVNVeVdpWTdMQ0IzUFNOZUpFZ3hkVWt3Z0pDaGdaSmpaRkdpZGtkRlUzOHFPend5Z3AmI3hBOzArUHpoSlNrdE1UVTVQUmxkWVdWcGJYRjFlWDFSbFptZG9hV3ByYkcxdWIyUjFkbmQ0ZVhwN2ZIMStmM09FaFlhSGlJbUtpNHlOam8mI3hBOytEbEpXV2w1aVptcHVjblo2ZmtxT2twYWFucUttcXE2eXRycSt2L2FBQXdEQVFBQ0VRTVJBRDhBOVU0cTdGWFlxN0ZYWXE3RlhZcTcmI3hBO0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0YmI3hBO1hZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlgmI3hBO1lxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFkmI3hBO3E3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXEmI3hBOzdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxOHM4My9tbHFEZm0mI3hBO05vbmtmeXJTVzZXN2hsOHgzUUN1c05vakI1NGFzQ29QcFZMdCt6c0I4WFMrR0wwbVIrREVuZW5xZVVNbllxN0ZYWXE3RlhZcTdGWFkmI3hBO3E3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhtUC9ReGY1WnJxT3FXVXQzTkdkTkRsTGd4Z3hYUmpIeExic3JHclZGRjUmI3hBO2NRZXh5LzhBTHlwanhoa3Y1ZmZtUjViODlhWkplNk5JNnlXNVZieXptQVdhRm5yeDVBRmxJYmllTEEwUHpxTWhreG1KM1NEYktjclMmI3hBOzdGWFlxaDlSMUN5MDJ3dWRRdnBSQloya1R6M0V6Vm9rY2FsbVkwcWRnTzJFQzFlWGovbkpuOHRXMFc1MUpYdWhOYnlyRXVtdEVxM00mI3hBO29ZN1NSam42WlNnSk5YRk8vVVZ2L0xTdW1IR0hvZmxmelJvdm1qUkxmV2RHbjlleXVBZUpJS3VyS2FNanFkMVpUMS9EYmZLWlJNVFImI3hBO1pBMm11UlN4SDgxdk5kOTVYOGozK3BhYkg2dXFPWTdYVGtBNUgxN2h4R2hDNzhpdklzRnB2U21XWW84VXFLQ2FEeVRTL0lMZVZqNVYmI3hBOzBIV0t6K1l2UEdvbTQ4eFhMTnpQMVd6NDNMMlhxZFQ2a2pJWkdCK0kxM0lwbVFaOFZrY29zUUtlNCtWL05XbCtaYks1dnRNTE5hVzkmI3hBOzFOWnJNd0FFalFIaXpwUW1xRS9aT1lzb21QTm5hY1pGWFlxN0ZYWXE3RlhZcTdGVXIveEpwOGVwalRid1NXTjFJNVMwK3NxRWp1ZkQmI3hBOzBKUVdqY24rVGx6OFZ5WENhdFUweUt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWZzcva3QrWE1ubVM2MStYU0laSjd5RXhTMmImI3hBO3FwdFF6VjV6TERTZ2tjR2hQMGlqRWsyK05LcXRIQ0UwOGovbC93Q1d2Sk9teTJPaVFsRnVKVExjVHl0emxrSko0S3pVR3lBOFZIOFMmI3hBO1NZenlHUjNVQ21TWkJMc1ZkaXF5NHQ3ZTV0NWJlNGlTYTNtUm81b1pGRG82T0tNckthZ2dnMElPS3ZQWXZ5Qi9MT093MWV6WFRRZjAmI3hBO3M3UDY3RU5MYTErd3RveEg3c0lUVWRhOUdxdTJYZVBMWmp3aERTNnZvM2tiekY1Ty9MN1FaSUxEVDVSYzNHcVNUc3BjUXhRdTY4MlkmI3hBO2o0NTVha3Q3YmJiWWFNZ1pGZVd6SXZMMzVoYVRyQ2F2cVhxd1czbHZUN2xiT3oxaWFWWTRybVJWSHJNcGZpb1JYWUlyVitMZW1RbGomI3hBO0lvZFVncFArZEYzQW5sdlFyd01ra0M2N3Bjd1kwZU5rRTNLcHBzVkl5V0VibjNGU2cvUEFONytkdjVlMlFJcFpSYWxlU2NmdEFOQ0YmI3hBO1VuMkxSQWZmaGh0Q1NEekNoL3pqTEhOSCtXRWF5Z3IvQUtiYzhRZkFFQTAvMlFPT3ArcFljbnErVU1uWXE3RlhZcTdGWFlxN0ZVUHEmI3hBO0duV0dwV2N0bHFGdkhkMmt3NHl3VEtIUmg3cTFSaEJJNUt3UFd0Qy9Nanl4YnlUK1I3eE5ac1ZCSytYOVhaNVhqSGhhM1JkSkNCMmomI3hBO2xjMDdIdGxzWlJsOVczbWd2TkxQL25LZnpKcG1xUzJQbXZ5MGtUeE53bml0ekpienhIYXRZNS9VNUgycXVYblNnallzZU42THAzL08mI3hBO1JmNVRYbHVzc21yUFpTSDdWdmMyODRkZm1ZMGtRL1F4eWs2YVk2SjRnbEhtTC9uS0Q4dnJCR1hSNDduVzdpbndlbkdiZUVud1o1Z3ImI3hBO2o2SXprNGFTUjU3SU9RQjVSNWkvNXlSL016VlhkZE5lMzBXMk5RcVc4WWtsNG4rYVdZUHY3cXE1bHcwUTk3UkxVZ0lMUzlJLzV5RjgmI3hBOzJSaWExdXRhbnRaZmlXV2E3bHRyZGgxNUtaWkkwSS8xY1pESERuVEtNekxreW16L0FDMi81eWN0Q2pRYTNjamdBRmprMVJwRkFBb0ImI3hBO3dkbVhiS1RreGQzMk5nRW1UYWJxUC9PVkdpa2ZYTk10TmZ0a0FEQjN0VmZpUDVURkpBeFB1VmJLeU1KNjB5M1pUcG41MnhRY0kvT2YmI3hBO2x6VS9LcnR0OWJ1SUpKcktvLzR2VkFmK0VvUEhLemcvbWtGTnZSckRVTEhVTFNPOHNMaUs3dEpoeWl1SUhXU05oNHF5a2c1U1FSelMmI3hBO3I0RlEycDZsWjZYcHQxcVY3SjZWblpSUFBjU21wNHh4cVdZMEc1MkdFQ3pTdm1iejErWTM1NTNNRWZuT3l0N25RdktIcUtOUFZSRnUmI3hBO2pIOTNKY0lheU1KTnQyWGh2UWRkODJHT0gwOHkxR1I1cHhKNWovTXY4Ni9MY21tNlBhVytoV05va2N0L2RTVFBTOHVVTlZqaW9uSkUmI3hBOzVLWC9BR3FFQ3JaSGhqak5uZE5tUVFOaithbjU0K1JMWklmTW1qbld0S2pvRTFCd1pBVlhhZ3ZiY3ZHM1Q5c00yRTRvUzVHbDRpT2ImI3hBO0lOTy81eTI4c3lCZjBsb1Y3Ykg5cjZ2SkZjVTY5T1p0NjVBNlU5Q3ZpQkYzSC9PV1BrUlk2MjJsYXBKSlg3TWlXOGEwcC9NSnBQMVkmI3hBO1B5c3U4SjhRSUtEL0FKeVE4MDY4VEI1UzhrWEY3TlVBVE5KSk1pOXZqV0tKUVBtWkJoL0xnY3l2SDNCTllOTC9BRC84emxCcjJ0V2YmI3hBO2t5eHVUeFcwc1ZWN3R0dVZFYms1VTBCNlRWSGhndkhIa0xYY3FHci9BUE9NWGs3VXJ5M01XdFhxM1VKNTZ2Sks2M056YytvYXF6TXgmI3hBO0FqWTBORHdOZkRiRWFram9wZ0dJZjg1STZGck9tMi9sN3kvb2Vteko1UDB5MGFTUDBFZDRoY2NtRG1WaFg0bGpBYmszOHpIeHl6VHkmI3hBO0Jzbm14bUVQNWY4QXl6L01ienIrVU5ySkxxTCtqWUhsNVgwWmlzYXlwNmg1eXl5R20vRm1XSGtkZ093T0dXU01aL2VvaVNIby93Q1YmI3hBO2Y1YytkOUhsMVR6WDV0dWpxUG0yNXREYWFmREpONnhpaVg0K0RTR3FWZDFYN0pvQlhmNGpsT1hKRTdEa3ppRDFadCtXdmxOdktma2YmI3hBO1NkQ2tJYTR0WWkxMHk5RFBLeGxsb2U0RHVRRDRES3NrdUtSS1FLREpzZ2wyS3V4VjJLdXhWMkt1eFYyS3V4Vmkzbm44cy9LSG5XMDkmI3hBO0xXck1OY292RzMxQ0dpWE1YZjRaS0dvL3lXQlgyeXpIbGxIa2dpM3pKK1lmL09QSG5IeXVaYnpUVU91YU10VzllM1ErdkdvMy9ld0MmI3hBO3BvTzdMVWR6VE03SHFJeTU3RnJNSG1WdVY1VU9aa0M0MlVHbnJ2NUZhcjVCMC9YMlBtZTBSNTVPSTArL24rT0NCKy9PTS9DSzdVa1AmI3hBOzJmYnJrdFZpeVNoNkQ3dzZ2VDU4Y01uNzM0SG9QeDN2ck5IU1JGZEdEbzRES3ltb0lPNElJem55SG9nVzhWZGlyc1ZTNno4dTZIWTMmI3hBO3IzbGpaeDJjOHRmV051RENraFA3VXNjZkZKRzhHWUVqSkdSUE5VeHlLcGI1aTBDeDEvU24wcS81R3lta2llNGlVMDlSWVpWbDlOai8mI3hBO0FDT1VvMU8xY2xHVkcxVEJvb21qTVRJclJFY1NoQUswOEtkS1pGWGcycC9rSDUwbi9NblVOVXNQTWN0anBHcFJUTk5xS0VpNFJaYW8mI3hBO0xNUkt5ODBWZUlCcXFoUnR1Qm1XTThlR3EzWWNKdGszNUUvbG41cThqMnVxeGExZmlTQzRtNDJtbnhOemhBallqNnpVL1phVVUrRWQmI3hBO3FjdDlscno1QktxVEdOTTl2dkpmazdVSkRMZjZGcDEzSTI3UFBhUVNNZm1YUTVVSnlIVk5LVnQ1RDhqV3JpUzI4dTZaQTROUThWbmImI3hBO29RZm1xREhqbDNyU2VJaUlpb2loVVVBS29GQUFOZ0FCa1V2SXZ6di9BQ2w4MGVjOVQwalZORDFMMFpMRXBCOVVrWXhwRnlrTE5keHUmI3hBO3Byelg0ZVFBcVFvcHZ0bVJoeWlJSUxDVWJTM3l4K1NmbmZSZnpZajh4UytZWkwzVHVIcjNtb09lTTl5N0FxMXJKRnliNGRnYTlBS1UmI3hBOzNHMHBab21GVW9pYnRrdm1qOHQvT25uVzhhSHpINWhUVC9MUWtyK2c5S1JxeXhnMUhyWE1uQXMzL1BQajRESzQ1SXg1RGRKRnZSTEMmI3hBO3h0TlBzYmV4czRoRGFXc2FRMjhLOUVqalVLcWl2Z0JsUk5zbGZBcnNWZGlyc1ZkaXJzVmRpcnNWZGlyc1ZkaXJzVmRpckFQUGY1SWUmI3hBO1JmTi9xWE0xcitqdFdlcC9TVm1CRzdNZThxVTRTYjlTUnkveWhsMlBQS0xFeEJlRGViUCtjZjhBOHd2TEx2Y2FkR05lMDVOMW1zd1ImI3hBO09GclQ0N1lrdlgvVUw1c3NHdkhYWjErcDBFY2dRL2tmODVmTlBsS1Q2bHpMMmtiRVM2ZGRBbFZOZmlBQm84WitYZnFEbVpreDRzLzEmI3hBO2MrOTFVWWFuU24wYng3ankvWTkzOHEvbjE1SjFvSkhlU0hTcnBxVldjOG9TZkFTci93QWJCYzF1YnN6SkhlUHFIMi9KejhIYk9PVzAmI3hBO3dZSHo1ZlA5ZFBSTFc3dGJ1QkxpMW1TNGdjVlNXSmc2TVBabEpCelh5aVltaUtMdG9URWhjVFlWY2l5ZGlyc1ZRV3RhMXAyaTZkTHEmI3hBO09veU5GWncwOVdSWTVKU29KcFVyRXJ0VHhOTUlpU2FDb0x5dDV6OHMrYXJTYTc4djN5MzF2YnllbE5JcVNKeGZpR3BTUlVQUTRaUU0mI3hBO2VhQWJVTEg4d1BLT29RNm5QWVgvQU5jZzBkdUdvUzI4TTBxSXdOS0t5SXdrTzMrNitYamhPTWo0cmE3eXI1OThwZWJEZGp5L3FDM3gmI3hBO3NlQXV3STVZK0hxOHVGZlVST3ZwdDA4TVpRTWVhZzJpci96VG9WaHFzZWszVjF3MUdhM2x1NHJaVWtkMmhoQk1qTHdWcTBwMDZuc00mI3hBO0FpU0xTZ1BMMzVqK1MvTVMzN2FMcVF2RHBpQ1M5alNLWlpFVTh0d2pvcnQ5ZzdLRCtJd3l4eUhOQUxmbG44eGZKbm1lOXVMSFE5U1cmI3hBOzh1N1ZlZHhCNmNzYkt2TGlTUktpZEcyT01zY284MUJURStZOUZIbUJmTDMxa0hXV3R2cm90QXJraTNEOFBVTEFjQU9XMjV3Y0pxK2kmI3hBO2JTNWZ6RThuSHpNdmxnNmlJOWRkbVJMS1NLYU1zVkJKNHU2S2pENFRRaHFIdGg4T1ZYMFJhYWE3cjJsNkZwejZqcWtyUVdVUkFrbFcmI3hBO09TWGpYdVZpVjJwNzBwa1l4Sk5CTEc1UHpqL0xXUFNJZFlmVzBHbXp6dmF4WEhwVDBhYUpWZDA0K255MlZ3ZW1UOEdWMVNPSUlML2wmI3hBO2ZuNVIvd0RVd3gvOGlMbi9BS3BZZkFuM0k0Z3lyeXo1czh2K2FOT2JVZEJ2QmUyU3lOQzB5cTZBU0tBeFdraW9lakR0a0pSTVRSU0MmI3hBO20yUlM3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXFrWG1YeUo1UDhBTXljZGMwbTN2V29BSm1YaE1BT3l6SVZrQStUWk9HU1UmI3hBO2VSUVFEemVXNjcvemkxNWZtTFNhQnJGMXByN2tRM0NyY3gxN0FFR0p3UG16Wm1ZKzBKeDV1TGwwV09mTU1ZVDhsZnpxOHRUbWZ5L3EmI3hBO1VNNXFON1M2ZTNjZ2Z6cktJMVB5NUhNcitVWVRGVEYrOXd2NUpFVGVPUmlmSk83SHpuL3prZm9aRWVxZVcyMWFOZnRIMGtsZWcvbGUmI3hBO3plbGZtRGxNbzZhZkwwL2p6YjREVXc1a1M5LzdHVmFYK2N2bUptQ2F4K1gydjJyYkJudExXVzVYNS9Fa1A2em1QTFRSL2htSEtqbGwmI3hBOy9GSDlMTjlDODJXV3NVV094MUt5bE5mM2Q5WVhWdFNncnU4a1lqLzRiTWVVSzZqNXR3TnAxa0V2akQ4c3ZOMS8ralA4QVcxL0hvbHYmI3hBOzVqdnFhaHJjbFNVZ2FKVTlHT25ScEtjYWtqcUJVYm5ObGtodnhjNmFZbm8rdlBMWGxyUi9MV2kyMmo2UkFMZXl0bDRxbyswemZ0TzUmI3hBOy9hZGp1VG12bEl5Tmx1QWVQZjhBT09mL0FDbC81a2Y5dENIL0FKUFhtWkdvNVJZUTVsbEd2ZjhBay92Sy93RDJ5THo5YlpDUDkyZmUmI3hBO3k2c1NaazhsL3dET1RCWnVNT21lYmJXckU3S0pKQnVUWDlwcm0zLzRmSi9WaTl6SGxKaFhsdnpkcUZuK2NsbDU4bGkrcmVYL0FEWnEmI3hBO0YxWTI3MENCN1lPa0FaNmJmQTVqZGozSU9XeWhjT0hxR0lPOXZYdnl3LzNPK2Y4QXp4NXdZQm9SZEpvbW15RGNlalpLUFZLLzVNamMmI3hBO0crZVkrWGFJSHhaam04aTgvcHIydFM2aCtjV25TdDlWMHJXSWJUU0ZBUEg2bmFIZ2x3Sy9zdlBUYnhac3lNZEQwSHVZSHZmU05wcmwmI3hBO25yL2t0ZFp0TjdiVUxBem90YThlY1JKUSs2bjRUNzVobU5TcHRlU2Y4NDErV3RMMVR5WFphbmVJWkxqUnRZdTVySlRRb0pKYmFHTXMmI3hBO3lrR3BVYnI0SGZMOVJJaVZkNFlRNUw5RC93RFdydk1QL2JQai93Q29TMHhsL2RCUjlUMkRRZkxlbDZFTDlkT1F4eDZqZHlYODhlM0UmI3hBO1RUQlEvQUFDaW5oV21ZOHBFODJhYVpGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFlxK1pmeXImI3hBOy9LTC9BQlYrV1d0YVhyRm5McHVxUjMvcmFWZDNFTHh2Ry9vSURzd1ZtamVsSEgwOVFNemN1WGhrQ0d1TWJETy95bDgvK2FMUWp5YjUmI3hBOzQwMi9qMWF5bEZwWjZyOVhtbWhuVUhpcXl6SXJMVWRwYThXWGNtdTVxeTR4OVVXVVNlcVJlWDdxOS9Lcjh5dk5KMWpTN3lieTM1am4mI3hBO0Z6WmFwYVF2Y0loRWtraUkzSCtVVHNyRDdWUURTaHJrNUR4SWl1WVFOaXlqeXJOZitkUHpRWHptbW0zV24rWGRKMDVySFRKYjJNd3kmI3hBO1hNOHpreVNJaDM0QlNWKzd2VUN1WHBqdzlVamNwTi96bEI1U3Z0VDBUUmRaMHlDU2EvMCs3K3JrUUtTL3AzSUJWcXJ2OE1rYWdmNjImI3hBO1MwMHFKQlJNTC96WC9MQklQeVNzTk1zSWpMZitWMGhuaU1RSmQyUHczUldtL3dBUmRwUG94eFpQWGZlc283SzBWanJQbEgvbkg2ejAmI3hBO3pUTFNhZnpEckVDd3FrU00waTNHcHNYa2FRamRURkc1SEk5Q294c1N5V2VRVHlDYVFmOEFPT3Y1YUxvQ1dFdW1xMnBmVlJESnFZa24mI3hBOzUrdjZmRXpoUFU0VjUvRnhwVEkvbUpXdkFHTy9rZnF1dDZYNWQxYnlIcjFoZVFYdGk5MnVtU3RiekdCMEt1MGtheWhER09NaXN5a3QmI3hBOzhYTGJKNWdDUklJaDNKeC96akxwdW82ZitYbHhCZjJzMXBNZFNuY1JUeHRFeFV4UWdOeGNBMDJ5T3BOeVREa2wraTZWcWlmODVQNjkmI3hBO3FMV2M2NmZKWUlzZDRZM0VMTjlWdFJRU1U0azFVanJoSkhoQkFIcWUxWmpNM1lxN0ZYWXE3RlhZcTdGWFlxN0ZYWXE3RlhZcTdGWFkmI3hBO3E3RlhZcTdGWFlxN0ZYWXFsUG12VTd2VFBMMTdkV0tlcnFQRDB0UGlDOHVWek1SSEFDdFJVZW93cjdaS0FzcXQ4b2E1SnJmbDYwdjcmI3hBO2lMNnZmRlRGcU5xUlF3M2NKOU9lTWdra2NaRk5LOXFIR2NhS3FmbXpVOVIwNkRUSmJFcldiVTdPMXVWWkMvS0M0bUVVbEtFY1NPZGUmI3hBO1h0akFBcW5tUlZnVng1dDh6Vy81cnhhQzVoSGx5ZUpLeXlRc0dXYVNHVmtpV1lQVDFHZUFsUXkwSzhoWGtGcmJ3RGd2cWpxejNLa3YmI3hBO040L09IbnRQUHNubCtXeFdUVGZyUzIwT29DSXFoNUVYdTdjcWJXS3lJZjhBaXdMNDB5N2dqdzJpM3BHVXBZaGIrY2I0L21CTm9rOXMmI3hBO1k5RmxpOUd3djJVaFpMK0ZSTE5FcjlEV09UYmJyRzIrV2NIcHZxaGwrVnBZejVSMVh6RGQ2aHJGaHE3MjdQbzB5MmhlQlNyVHRJZ3UmI3hBO1VuS0VuMDFNRTBhOGFuNHcrOUtaT1lGQ3VxQW45L08xdlkzRndwVU5ERThpbHd4V3FxVHVFRE5UL1ZGY2lFcFA1RjErNjEzeXphYWgmI3hBO2VSOEx3OG83a3F0SVhrUnVMUEF3TEI0VzZvd080NjcxR1NuR2lvVC9BQ0N1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYmI3hBOzJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjImI3hBO0t1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMksmI3hBO3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3UmI3hBO3hWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXgmI3hBO1YyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdXhWMkt1eFYyS3V4VjJLdi8vWjwveG1wR0ltZzppbWFnZT4KICAgICAgICAgICAgICAgPC9yZGY6bGk+CiAgICAgICAgICAgIDwvcmRmOkFsdD4KICAgICAgICAgPC94bXA6VGh1bWJuYWlscz4KICAgICAgICAgPHhtcE1NOkluc3RhbmNlSUQ+eG1wLmlpZDpjNGQ4ZTU5Yy1iYTc0LTRiNDAtODY2Ni02MThhYjNmYjNlMzk8L3htcE1NOkluc3RhbmNlSUQ+CiAgICAgICAgIDx4bXBNTTpEb2N1bWVudElEPnhtcC5kaWQ6YzRkOGU1OWMtYmE3NC00YjQwLTg2NjYtNjE4YWIzZmIzZTM5PC94bXBNTTpEb2N1bWVudElEPgogICAgICAgICA8eG1wTU06T3JpZ2luYWxEb2N1bWVudElEPnV1aWQ6NUQyMDg5MjQ5M0JGREIxMTkxNEE4NTkwRDMxNTA4Qzg8L3htcE1NOk9yaWdpbmFsRG9jdW1lbnRJRD4KICAgICAgICAgPHhtcE1NOlJlbmRpdGlvbkNsYXNzPnByb29mOnBkZjwveG1wTU06UmVuZGl0aW9uQ2xhc3M+CiAgICAgICAgIDx4bXBNTTpEZXJpdmVkRnJvbSByZGY6cGFyc2VUeXBlPSJSZXNvdXJjZSI+CiAgICAgICAgICAgIDxzdFJlZjppbnN0YW5jZUlEPnhtcC5paWQ6MTg0OTEwMDItZjExZS00ZjY4LWI4NTQtOGNlMTExOTE0MGExPC9zdFJlZjppbnN0YW5jZUlEPgogICAgICAgICAgICA8c3RSZWY6ZG9jdW1lbnRJRD54bXAuZGlkOjE4NDkxMDAyLWYxMWUtNGY2OC1iODU0LThjZTExMTkxNDBhMTwvc3RSZWY6ZG9jdW1lbnRJRD4KICAgICAgICAgICAgPHN0UmVmOm9yaWdpbmFsRG9jdW1lbnRJRD51dWlkOjVEMjA4OTI0OTNCRkRCMTE5MTRBODU5MEQzMTUwOEM4PC9zdFJlZjpvcmlnaW5hbERvY3VtZW50SUQ+CiAgICAgICAgICAgIDxzdFJlZjpyZW5kaXRpb25DbGFzcz5wcm9vZjpwZGY8L3N0UmVmOnJlbmRpdGlvbkNsYXNzPgogICAgICAgICA8L3htcE1NOkRlcml2ZWRGcm9tPgogICAgICAgICA8eG1wTU06SGlzdG9yeT4KICAgICAgICAgICAgPHJkZjpTZXE+CiAgICAgICAgICAgICAgIDxyZGY6bGkgcmRmOnBhcnNlVHlwZT0iUmVzb3VyY2UiPgogICAgICAgICAgICAgICAgICA8c3RFdnQ6YWN0aW9uPnNhdmVkPC9zdEV2dDphY3Rpb24+CiAgICAgICAgICAgICAgICAgIDxzdEV2dDppbnN0YW5jZUlEPnhtcC5paWQ6YTRkNGJmZTktMzJkMy00Nzk3LTg3YWEtZGVmMmM5ODcxNjdkPC9zdEV2dDppbnN0YW5jZUlEPgogICAgICAgICAgICAgICAgICA8c3RFdnQ6d2hlbj4yMDE3LTAzLTI4VDE1OjE5OjQxKzAzOjAwPC9zdEV2dDp3aGVuPgogICAgICAgICAgICAgICAgICA8c3RFdnQ6c29mdHdhcmVBZ2VudD5BZG9iZSBJbGx1c3RyYXRvciBDQyAyMDE1IChNYWNpbnRvc2gpPC9zdEV2dDpzb2Z0d2FyZUFnZW50PgogICAgICAgICAgICAgICAgICA8c3RFdnQ6Y2hhbmdlZD4vPC9zdEV2dDpjaGFuZ2VkPgogICAgICAgICAgICAgICA8L3JkZjpsaT4KICAgICAgICAgICAgICAgPHJkZjpsaSByZGY6cGFyc2VUeXBlPSJSZXNvdXJjZSI+CiAgICAgICAgICAgICAgICAgIDxzdEV2dDphY3Rpb24+c2F2ZWQ8L3N0RXZ0OmFjdGlvbj4KICAgICAgICAgICAgICAgICAgPHN0RXZ0Omluc3RhbmNlSUQ+eG1wLmlpZDpjNGQ4ZTU5Yy1iYTc0LTRiNDAtODY2Ni02MThhYjNmYjNlMzk8L3N0RXZ0Omluc3RhbmNlSUQ+CiAgICAgICAgICAgICAgICAgIDxzdEV2dDp3aGVuPjIwMTctMDMtMjhUMTU6MjI6MDQrMDM6MDA8L3N0RXZ0OndoZW4+CiAgICAgICAgICAgICAgICAgIDxzdEV2dDpzb2Z0d2FyZUFnZW50PkFkb2JlIElsbHVzdHJhdG9yIENDIDIwMTUgKE1hY2ludG9zaCk8L3N0RXZ0OnNvZnR3YXJlQWdlbnQ+CiAgICAgICAgICAgICAgICAgIDxzdEV2dDpjaGFuZ2VkPi88L3N0RXZ0OmNoYW5nZWQ+CiAgICAgICAgICAgICAgIDwvcmRmOmxpPgogICAgICAgICAgICA8L3JkZjpTZXE+CiAgICAgICAgIDwveG1wTU06SGlzdG9yeT4KICAgICAgICAgPGlsbHVzdHJhdG9yOlN0YXJ0dXBQcm9maWxlPlByaW50PC9pbGx1c3RyYXRvcjpTdGFydHVwUHJvZmlsZT4KICAgICAgICAgPHBkZjpQcm9kdWNlcj5BZG9iZSBQREYgbGlicmFyeSAxNS4wMDwvcGRmOlByb2R1Y2VyPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgCiAgICAgICAgICAgICAgICAgICAgICAgICAgIAo8P3hwYWNrZXQgZW5kPSJ3Ij8+/+4ADkFkb2JlAGTAAAAAAf/bAIQAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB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";
+const SHEET_TPL="<table class=\"ft\"><colgroup><col style=\"width:43px\"><col style=\"width:29px\"><col style=\"width:40px\"><col style=\"width:22px\"><col style=\"width:54px\"><col style=\"width:15px\"><col style=\"width:57px\"><col style=\"width:19px\"><col style=\"width:49px\"><col style=\"width:22px\"><col style=\"width:64px\"><col style=\"width:28px\"><col style=\"width:29px\"><col style=\"width:64px\"><col style=\"width:15px\"><col style=\"width:68px\"><col style=\"width:15px\"><col style=\"width:64px\"><col style=\"width:19px\"><col style=\"width:68px\"></colgroup><tr style=\"height:16.0px\"><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td></tr><tr style=\"height:71.8px\"><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c1\" colspan=\"5\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td></tr><tr style=\"height:36.8px\"><td class=\"c2\" colspan=\"20\">LOAD PLANNING SHEET</td></tr><tr style=\"height:27.2px\"><td class=\"c3\">   FLT NO:</td><td class=\"c3\"></td><td class=\"c4\" colspan=\"3\">{{flt}}</td><td class=\"c3\">DATE:</td><td class=\"c3\"></td><td class=\"c5\" colspan=\"3\">{{date}}</td><td class=\"c6\"></td><td class=\"c3\"></td><td class=\"c3\" colspan=\"2\">ROUTE:</td><td class=\"c7\"></td><td class=\"c8\" colspan=\"3\">{{route}}</td><td class=\"c6\" colspan=\"2\"></td></tr><tr style=\"height:22.2px\"><td class=\"c3\" colspan=\"2\">   A/C TYPE:</td><td class=\"c9\" colspan=\"3\" style=\"text-align:left;padding-left:6px\">{{type}}</td><td class=\"c10\" colspan=\"2\">VERSION:</td><td class=\"c3\"></td><td class=\"c10\" colspan=\"3\"></td><td class=\"c3\"></td><td class=\"c3\" colspan=\"2\">L/LOBE CONFIG:</td><td class=\"c11\" colspan=\"2\">{{lobe}}</td><td class=\"c10\" colspan=\"2\">STD:</td><td class=\"c8\" colspan=\"2\">{{std}}</td></tr><tr style=\"height:4.0px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c13\" colspan=\"18\"></td></tr><tr style=\"height:29.8px\"><td class=\"c7\"></td><td class=\"c14\" colspan=\"2\">DEST</td><td class=\"c15\" colspan=\"8\">         PAX</td><td class=\"c15\"></td><td class=\"c3\"></td><td class=\"c12\">M3</td><td class=\"c16\" colspan=\"2\">CNTR</td><td class=\"c16\" colspan=\"2\">PLTS</td><td class=\"c17\"></td><td class=\"c3\"></td></tr><tr style=\"height:23.8px\"><td class=\"c12\"></td><td class=\"c18\" colspan=\"2\">{{dest}}</td><td class=\"c19\">F</td><td class=\"c20\">{{fF}}</td><td class=\"c21\">J</td><td class=\"c20\">{{fJ}}</td><td class=\"c21\">Y</td><td class=\"c20\" colspan=\"2\">{{fY}}</td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">B</td><td class=\"c23\"></td><td class=\"c24\" colspan=\"2\">{{bCntr}}</td><td class=\"c24\" colspan=\"2\">{{bPlts}}</td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:25.0px\"><td class=\"c12\"></td><td class=\"c25\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">C</td><td class=\"c28\">{{m3}}</td><td class=\"c24\" colspan=\"2\">{{cCntr}}</td><td class=\"c24\" colspan=\"2\">{{cPlts}}</td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:26.8px\"><td class=\"c12\"></td><td class=\"c29\" colspan=\"2\">TTL</td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">M</td><td class=\"c23\"></td><td class=\"c24\" colspan=\"2\"></td><td class=\"c24\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:25.0px\"><td class=\"c12\" colspan=\"2\">   JNG EX</td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"6\"></td><td class=\"c17\"></td><td class=\"c12\"></td></tr><tr style=\"height:25.8px\"><td class=\"c12\" colspan=\"2\">   TTL EX</td><td class=\"c30\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"8\"></td></tr><tr style=\"height:23.8px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c30\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"6\"></td><td class=\"c17\"></td><td class=\"c12\"></td></tr><tr style=\"height:22.0px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:22.0px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c31\">L/P</td><td class=\"c31\"></td><td class=\"c32\" colspan=\"2\">{{name}}</td><td class=\"c10\" colspan=\"2\">TIME</td><td class=\"c33\" colspan=\"2\">{{time}}</td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:10.8px\"><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td><td class=\"c34\"></td></tr><tr style=\"height:33.8px\"><td class=\"c35\" colspan=\"20\">SECOND CHECK</td></tr><tr style=\"height:23.8px\"><td class=\"c3\"></td><td class=\"c36\" colspan=\"2\">DEST</td><td class=\"c15\" colspan=\"8\">         PAX</td><td class=\"c15\"></td><td class=\"c3\"></td><td class=\"c12\">M3</td><td class=\"c12\"></td><td class=\"c12\">CNTR</td><td class=\"c12\"></td><td class=\"c17\">PLTS</td><td class=\"c17\"></td><td class=\"c3\"></td></tr><tr style=\"height:24.8px\"><td class=\"c12\"></td><td class=\"c18\" colspan=\"2\">{{dest}}</td><td class=\"c12\">F</td><td class=\"c37\"></td><td class=\"c12\">J</td><td class=\"c37\"></td><td class=\"c12\">Y</td><td class=\"c38\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">B</td><td class=\"c39\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:23.0px\"><td class=\"c12\"></td><td class=\"c25\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">C</td><td class=\"c39\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:20.8px\"><td class=\"c12\"></td><td class=\"c29\" colspan=\"2\">TTL</td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c22\">M</td><td class=\"c39\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c40\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:22.2px\"><td class=\"c12\" colspan=\"2\">   JNG EX</td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"6\"></td><td class=\"c17\"></td><td class=\"c12\"></td></tr><tr style=\"height:23.8px\"><td class=\"c12\" colspan=\"2\">   TTL EX</td><td class=\"c30\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"8\"></td></tr><tr style=\"height:19.2px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c30\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c27\" colspan=\"6\"></td><td class=\"c17\"></td><td class=\"c12\"></td></tr><tr style=\"height:19.2px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:19.2px\"><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c17\">  L/P</td><td class=\"c17\"></td><td class=\"c38\" colspan=\"2\"></td><td class=\"c10\" colspan=\"2\">TIME</td><td class=\"c41\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:9.8px\"><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td><td class=\"c42\"></td></tr><tr style=\"height:32.2px\"><td class=\"c43\" colspan=\"20\">FINAL CHECK/PLANNING</td></tr><tr style=\"height:12.2px\"><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td></tr><tr style=\"height:19.2px\"><td class=\"c3\"></td><td class=\"c36\" colspan=\"2\">DEST</td><td class=\"c15\" colspan=\"8\">       PAX</td><td class=\"c15\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c12\"></td></tr><tr style=\"height:16.8px\"><td class=\"c3\"></td><td class=\"c44\" rowspan=\"2\" colspan=\"2\">{{dest}}</td><td class=\"c45\" rowspan=\"2\">F</td><td class=\"c38\" rowspan=\"2\"></td><td class=\"c17\" rowspan=\"2\">J</td><td class=\"c46\" rowspan=\"2\"></td><td class=\"c17\" rowspan=\"2\">Y</td><td class=\"c46\" rowspan=\"2\"></td><td class=\"c10\" rowspan=\"2\" colspan=\"2\">WEIGHTS  :</td><td class=\"c10\" rowspan=\"2\" colspan=\"2\"> PAX</td><td class=\"c38\" rowspan=\"2\"></td><td class=\"c17\" rowspan=\"2\">B</td><td class=\"c38\" rowspan=\"2\"></td><td class=\"c17\" rowspan=\"2\">C</td><td class=\"c38\" rowspan=\"2\"></td><td class=\"c17\" rowspan=\"2\">M</td><td class=\"c38\" rowspan=\"2\"></td></tr><tr style=\"height:11.8px\"><td class=\"c12\"></td></tr><tr style=\"height:27.2px\"><td class=\"c12\"></td><td class=\"c25\" colspan=\"2\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c10\" colspan=\"2\">WEIGHTS  :</td><td class=\"c10\" colspan=\"2\"> PAX</td><td class=\"c37\"></td><td class=\"c12\">B</td><td class=\"c37\"></td><td class=\"c12\">C</td><td class=\"c37\"></td><td class=\"c12\">M</td><td class=\"c37\"></td></tr><tr style=\"height:30.2px\"><td class=\"c12\"></td><td class=\"c29\" colspan=\"2\">TTL</td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c10\" colspan=\"2\">WEIGHTS  :</td><td class=\"c10\" colspan=\"2\"> PAX</td><td class=\"c37\"></td><td class=\"c12\">B</td><td class=\"c37\"></td><td class=\"c12\">C</td><td class=\"c37\"></td><td class=\"c12\">M</td><td class=\"c37\"></td></tr><tr style=\"height:24.8px\"><td class=\"c12\" colspan=\"2\">   JNG EX</td><td class=\"c12\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c17\" colspan=\"11\"></td></tr><tr style=\"height:27.2px\"><td class=\"c12\" colspan=\"2\">   TTL EX</td><td class=\"c30\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c26\"></td><td class=\"c12\"></td><td class=\"c37\"></td><td class=\"c3\" colspan=\"2\">   TOTAL  :</td><td class=\"c12\" colspan=\"2\"> PAX</td><td class=\"c37\"></td><td class=\"c12\">B</td><td class=\"c37\"></td><td class=\"c12\">C</td><td class=\"c37\"></td><td class=\"c12\">M</td><td class=\"c37\"></td></tr><tr style=\"height:31.8px\"><td class=\"c12\" colspan=\"4\">   TOTAL TRAFFIC LOAD</td><td class=\"c38\" colspan=\"5\"> </td><td class=\"c12\" colspan=\"2\">  + ULD WTS</td><td class=\"c38\" colspan=\"4\"></td><td class=\"c12\" colspan=\"3\">              =EST PAYLOAD</td><td class=\"c38\" colspan=\"2\"></td></tr><tr style=\"height:27.2px\"><td class=\"c12\" colspan=\"4\">   EST PAYLOAD TO OPS</td><td class=\"c47\" colspan=\"6\"></td><td class=\"c17\" colspan=\"4\">  EST PAYLOAD NEXT STN</td><td class=\"c47\" colspan=\"6\"></td></tr><tr style=\"height:25.8px\"><td class=\"c17\" colspan=\"2\">   REMARKS:</td><td class=\"c47\" colspan=\"18\"></td></tr><tr style=\"height:23.0px\"><td class=\"c47\" colspan=\"20\"></td></tr><tr style=\"height:19.2px\"><td class=\"c0\">CF/LOAD PLANNING SHEET / 2021</td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\">Issue 1 / Rev. 0 / 01 JAN-21. PJ 20555/ April-21</td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td><td class=\"c0\"></td></tr></table>";
+const DEFAULT_M3=26,DEFAULT_M3Q=30;let M3=DEFAULT_M3,M3Q=DEFAULT_M3Q;try{const m=parseFloat(localStorage.getItem("fpc_m3_v3")),q=parseFloat(localStorage.getItem("fpc_m3q_v3"));if(m>0)M3=m;if(q>0)M3Q=q}catch{}
+const DEFAULT_EX="ABD AMM AMS AUH BAH BJV FCO BLR BKK CAN CDG CMN DOH DXB FRA GVA HYD JFK KTM KUL BOM IST LHR MAD MAN MUC MXP VIE ISB".split(" ");let EXALL=new Set(DEFAULT_EX),EXOFF=new Set(),EX=new Set(DEFAULT_EX);
+function exSync(){EX=new Set([...EXALL].filter(d=>!EXOFF.has(d)))}
+try{const e=JSON.parse(localStorage.getItem("fpc_ex_v2")||"null");if(e&&Array.isArray(e.all)){EXALL=new Set(e.all.map(x=>String(x).toUpperCase()));EXOFF=new Set((e.off||[]).map(x=>String(x).toUpperCase()).filter(x=>EXALL.has(x)));exSync()}}catch{}
+let fs=[],pc={},S={};const $=x=>document.getElementById(x),FK="fpc_flights_v1",PK="fpc_weights_v1",SK="fpc_print_v1";
+const DEFAULT_PC={AMD:43,AMM:28,AUH:26,ADB:28,AGP:33,AMS:28,AYT:18,BAH:20,BEY:32,BKK:23,BJV:24,BLR:36,BOM:36,CAI:36,CDG:29,CMB:42,COK:40,CMN:40,DAC:50,DEL:42,DMM:20,DOH:25,DWC:17,DXB:20,FCO:30,FRA:32,GYD:23,GVA:35,HBE:44,HYD:44,HMB:44,IKA:32,ISB:42,IST:25,JMK:27,JED:18,JFK:38,KTM:39,KUL:26,LCA:31,LHE:42,LHR:32,MAN:31,MAD:30,MAA:42,MCT:22,MED:18,MLE:24,MHD:27,MNL:44,MUC:32,MXP:30,NCE:27,NJF:25,RUH:19,SLL:28,SJJ:32,SSH:28,SAW:28,TRV:42,TVS:30,TZX:27,TBS:23,VIE:28,CAN:23};
+function makeDefaultPC(){const out={};Object.entries(DEFAULT_PC).forEach(([d,v])=>out[d]={pc:v,status:"active",updated:"Preloaded"});return out}
+try{fs=JSON.parse(localStorage.getItem(FK)||"[]")}catch{}try{pc=JSON.parse(localStorage.getItem(PK)||"{}")}catch{}try{S=JSON.parse(localStorage.getItem(SK)||"{}")}catch{}
+try{if(!localStorage.getItem("fpc_purged_v3")){fs=[];localStorage.setItem(FK,"[]");localStorage.setItem("fpc_purged_v3","1")}}catch{}
+if(!localStorage.getItem("fpc_weights_preloaded_v2")){pc={...makeDefaultPC(),...(pc||{})};localStorage.setItem(PK,JSON.stringify(pc));localStorage.setItem("fpc_weights_preloaded_v2","1")}else if(!pc||!Object.keys(pc).length){pc=makeDefaultPC()}
+Object.values(pc).forEach(x=>{if(x)x.status="active"});
+function isoTomorrow(){const d=new Date();d.setDate(d.getDate()+1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+S={date:S.date||isoTomorrow(),time:S.time||"0700lt",name:S.name||""};
+const norm=x=>String(x||"").trim().toUpperCase(), esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function aircraft(x){return norm(x)}
+function rnd(x){return Math.floor(Number(x)+.5)}
+/* Booked text -> F / J / Y tokens and total load (sum of every number, like the Excel SumNumbers) */
+function pax(f){const s=String(f.load??"").toUpperCase(),o={F:"",J:"",Y:"",load:null};const nums=s.match(/\d+/g);if(!nums)return o;o.load=nums.reduce((a,b)=>a+Number(b),0);const re=/(\d+)\s*([FJY])/g;let m,found=false;while((m=re.exec(s))){o[m[2]]=m[1]+m[2];found=true}if(!found)o.Y=o.load+"Y";return o}
+function pcFor(f){const d=norm(f.dest),o=f.pcx;if(o!==undefined&&o!==null&&String(o).trim()!==""&&Number.isFinite(Number(o))&&Number(o)>=0)return{v:Number(o),src:"manual"};const p=pc[d];if(p&&p.status!=="inactive"&&p.pc!==""&&Number.isFinite(Number(p.pc)))return{v:Number(p.pc),src:"table"};return{v:null,src:""}}
+function calc(f){let d=norm(f.dest),a=aircraft(f.eqp),L=pax(f).load,pf=pcFor(f),factor=pf.v,warnings=[];const OK=["332","338","339","77W","32A","32N","32Q"];
+if(!d)warnings.push("Missing destination");if(L===null||!Number.isFinite(L)||L<0)warnings.push("Missing/invalid booked");if(factor===null)warnings.push("PC weight missing - type a PC");if(!OK.includes(a))warnings.push("Unsupported aircraft");
+let unit=["32A","32N","32Q"].includes(a)?"M3":"AKE";
+const fail={a,factor,src:pf.src,L,w:null,P:null,ake:null,b:"—",cargo:null,label:"",r:"—",cs:"—",unit,warnings};
+if(L===null||!Number.isFinite(L)||L<0||factor===null||!OK.includes(a))return fail;
+let w=L*factor,P;if(!d)P=null;else if(a==="32A"||EX.has(d)||d==="KTM 0")P=0;else P=w<6000?0:w<6800?1:w<10200?2:w<16000?3:4;
+if(P===null)return{...fail,w};
+let xp=0,xpMax=0;if(["332","338","339","77W"].includes(a)){const MAXP=a==="77W"?6:a==="339"?5:4;xpMax=MAXP-P;xp=Math.max(0,Math.min(parseInt(f.xp)||0,xpMax));P+=xp}
+let ake=rnd(L*factor/600-3*P),b=["32A","32N","32Q"].includes(a)?"LOAD IN TRLY":`${P} P / ${ake} AKE`,cargo=a==="77W"?6-P:a==="339"?5-P:["332","338"].includes(a)?4-P:null,label=["32A","32N","32Q"].includes(a)?"":`${P} P /`,r;
+if(["332","338","339"].includes(a))r=14-ake;else if(a==="77W")r=22-ake;else{let K=a==="32Q"?M3Q:M3;r=rnd(K-1-L*factor/150)<=0?"NIL":rnd(K-L*factor/150)}
+let cs=["332","338","339","77W"].includes(a)?(r<0?"NIL":`${cargo} P / ${r} AKE`):(r==="NIL"?"NIL":`${r} M3`);
+return{a,factor,src:pf.src,L,w,P,ake,b,cargo,label,r,cs,unit,warnings,xp,xpMax}}
+function save(){try{localStorage.setItem(FK,JSON.stringify(fs));localStorage.setItem(PK,JSON.stringify(pc));localStorage.setItem(SK,JSON.stringify(S));localStorage.setItem("fpc_ex_v2",JSON.stringify({all:[...EXALL],off:[...EXOFF]}));localStorage.setItem("fpc_m3_v3",String(M3));localStorage.setItem("fpc_m3q_v3",String(M3Q))}catch{}}
+function render(){let q=$("search").value.toLowerCase(),body=[],n=0;fs.forEach((f,i)=>{if(q&&!`${f.flight} ${f.dest} ${f.eqp}`.toLowerCase().includes(q))return;let c=calc(f),man=c.src==="manual",tp=pc[norm(f.dest)],tv=tp&&tp.status!=="inactive"?tp.pc:"",miss=c.factor===null;
+body.push(`<tr><td class="noprint"><input type="checkbox" data-i="${i}" data-k="print" ${f.print===false?"":"checked"}></td><td>${++n}</td><td><input type="text" data-i="${i}" data-k="flight" value="${esc(f.flight)}"></td><td><input type="text" data-i="${i}" data-k="dest" value="${esc(f.dest)}" style="width:60px"></td><td><input type="text" data-i="${i}" data-k="std" value="${esc(f.std)}" style="width:60px"></td><td><input type="text" data-i="${i}" data-k="eqp" value="${esc(f.eqp)}" style="width:60px"></td><td><input type="text" data-i="${i}" data-k="load" value="${esc(f.load)}" title="${esc(f.adj||"")}" style="width:110px" placeholder="11J 117Y"></td><td>${c.L??"—"}</td><td><input class="pcin ${man?"manual":""} ${miss?"miss":""}" type="number" step="any" min="0" data-i="${i}" data-k="pcx" value="${esc(f.pcx??"")}" placeholder="${esc(tv)}" title="${man?"Manual PC for this flight":"Empty = use destination table"}"></td><td>${c.w??"—"}</td><td>${esc(c.b)}</td><td class="noprint" style="white-space:nowrap">${["332","338","339","77W"].includes(c.a)&&c.w!==null?`<button class="small" data-xp="${i}" data-d="-1" ${c.xp<=0?"disabled":""} title="Remove one extra pallet">&minus;</button> <b>${c.xp}</b> <button class="small" data-xp="${i}" data-d="1" ${c.xp>=c.xpMax?"disabled":""} title="Add one more baggage pallet (uses 3 AKE of baggage space)">+</button>`:"&mdash;"}</td><td>${esc(c.cs)}</td><td class="${c.warnings.length?"bad":"good"}" ${c.warnings.length?'style="background:#fde8e8"':""}>${esc(c.warnings.join("; ")||"OK")}</td><td class="noprint">${man&&norm(f.dest)?`<button class="small primary" data-savepc="${i}" title="Add/update ${esc(norm(f.dest))} in the destination table">Save PC</button> `:""}</td></tr>`)});
+$("flightsbody").innerHTML=body.join("")||'<tr><td colspan="15">No flights yet. Upload an Altea PDF above.</td></tr>';$("nf").textContent=fs.length;$("nc").textContent=fs.filter(f=>{let c=calc(f);return c.w!==null&&!c.warnings.length}).length;{const nwn=fs.filter(f=>calc(f).warnings.length).length;$("nw").textContent=nwn;$("nw").parentElement.classList.toggle("alert",nwn>0)}$("np").textContent=Object.values(pc).filter(x=>x.status!=="inactive").length;renderPC();renderEX();renderM3();if(!$("sheets").classList.contains("hidden"))renderSheets();save()}
+const isDef=d=>Object.prototype.hasOwnProperty.call(DEFAULT_PC,d);
+function pcStatus(d){const def=isDef(d),same=def&&Number(pc[d].pc)===DEFAULT_PC[d]&&pc[d].updated==="Preloaded";return `<b>${same?"Preloaded":def?"Edited":"Added"}</b>`+(def?` <button data-reset="${esc(d)}" ${same?"disabled":""}>Reset</button>`:"")}
+function renderPC(){let q=$("pcsearch").value.toUpperCase();$("pcbody").innerHTML=Object.keys(pc).sort().filter(d=>d.includes(q)).map(d=>`<tr><td><input type="text" data-old="${esc(d)}" data-pf="dest" value="${esc(d)}" style="width:95px" ${isDef(d)?"readonly":""}></td><td><input type="number" data-old="${esc(d)}" data-pf="pc" step="any" value="${esc(pc[d].pc)}" style="width:110px"></td><td>${pcStatus(d)}</td><td>${esc(pc[d].updated||"—")}</td><td><button data-save="${esc(d)}" class="primary">Save</button> ${isDef(d)?"":`<button data-pdel="${esc(d)}" class="danger">Delete</button>`}</td></tr>`).join("")||'<tr><td colspan="5">No destinations match your search.</td></tr>'}
+function renderM3(){$("m3in").value=M3;$("m3qin").value=M3Q;const same=M3===DEFAULT_M3&&M3Q===DEFAULT_M3Q;$("m3stat").textContent=same?"Preloaded":"Edited";$("m3reset").disabled=same}
+$("m3save").onclick=()=>{const v=parseFloat($("m3in").value),q=parseFloat($("m3qin").value);if(!(v>0)||!(q>0)){alert("Enter a total M3 greater than 0.");return}M3=v;M3Q=q;render()};
+$("m3reset").onclick=()=>{M3=DEFAULT_M3;M3Q=DEFAULT_M3Q;render()};
+function exSame(){return EXALL.size===DEFAULT_EX.length&&DEFAULT_EX.every(x=>EXALL.has(x))&&EXOFF.size===0}
+function renderEX(){exSync();const same=exSame();$("exsum").textContent="("+EX.size+" active"+(EXOFF.size?", "+EXOFF.size+" off":"")+") \u00b7 "+(same?"Preloaded":"Edited");$("exstat").innerHTML=`<span class="stbadge">${same?"Preloaded":"Edited"}</span> <button id="exreset" ${same?"disabled":""}>Reset</button>`;$("exlist").innerHTML=[...EXALL].sort().map(d=>{const off=EXOFF.has(d);return `<span class="chip ${off?"off":""}">${esc(d)}<button class="small" data-extoggle="${esc(d)}" title="${off?"Activate":"Deactivate"} ${esc(d)}">${off?"Activate":"Deactivate"}</button></span>`}).join("")||'<span class="muted">No exceptions.</span>'}
+$("exstat").addEventListener("click",e=>{if(e.target.id==="exreset"){EXALL=new Set(DEFAULT_EX);EXOFF=new Set();render()}});
+$("exlist").addEventListener("click",e=>{const d=e.target.dataset.extoggle;if(d){EXOFF.has(d)?EXOFF.delete(d):EXOFF.add(d);render()}});
+function addEX(){const d=norm($("newex").value);if(!/^[A-Z0-9]{3,5}$/.test(d)){alert("Enter a destination code of 3-5 letters/digits (e.g. LHR).");return}EXALL.add(d);EXOFF.delete(d);$("newex").value="";render()}
+$("addex").onclick=addEX;$("newex").addEventListener("keydown",e=>{if(e.key==="Enter")addEX()});
+function addFlight(f={}){fs.push({flight:f.flight||"",dest:norm(f.dest),std:f.std||"",eqp:norm(f.eqp),load:f.load??"",pcx:"",print:true});render()}
+function addPC(){let d=norm($("newd").value),v=$("newpc").value;if(!/^[A-Z0-9]{3,5}$/.test(d)){alert("Enter a destination code of 3-5 letters/digits (e.g. COK).");return}if(pc[d]&&!confirm(d+" already exists. Replace its PC weight?"))return;if(v===""||!Number.isFinite(Number(v))||Number(v)<0){alert("Enter a numeric PC weight.");return}pc[d]={pc:Number(v),status:"active",updated:new Date().toISOString().slice(0,10)};$("newd").value="";$("newpc").value="";render()}
+$("flightsbody").addEventListener("change",e=>{let i=e.target.dataset.i,k=e.target.dataset.k;if(i===undefined)return;if(k==="print")fs[i].print=e.target.checked;else fs[i][k]=k==="dest"||k==="eqp"?norm(e.target.value):e.target.value;render()});
+$("flightsbody").addEventListener("click",e=>{let d=e.target.dataset;if(d.xp!==undefined){let f=fs[+d.xp],c=calc(f);f.xp=Math.max(0,c.xp+Number(d.d));render();return}if(d.savepc!==undefined){let f=fs[+d.savepc],dest=norm(f.dest),v=Number(f.pcx);if(!/^[A-Z0-9]{3,5}$/.test(dest)||!Number.isFinite(v)){alert("Enter a valid destination code and numeric PC first.");return}pc[dest]={pc:v,status:"active",updated:new Date().toISOString().slice(0,10)};f.pcx="";render();$("msg").innerHTML=`<div class="notice">${esc(dest)} saved in the destination table with PC ${v}.</div>`}});
+$("pcbody").addEventListener("click",e=>{let d=e.target.dataset;if(d.reset){pc[d.reset]={pc:DEFAULT_PC[d.reset],status:"active",updated:"Preloaded"};render();return}if(d.pdel&&!isDef(d.pdel)){if(confirm("Delete "+d.pdel+"?")){delete pc[d.pdel];render()}}if(d.save){let old=d.save,row=[...$("pcbody").querySelectorAll("tr")].find(r=>r.querySelector(`[data-old="${CSS.escape(old)}"][data-pf="pc"]`));let dest=norm(row.querySelector('[data-pf="dest"]').value),v=row.querySelector('[data-pf="pc"]').value,status="active";if(!/^[A-Z0-9]{3,5}$/.test(dest)||v===""||!Number.isFinite(Number(v))){alert("Enter valid destination and numeric PC weight.");return}if(dest!==old&&pc[dest]){alert("Destination already exists.");return}delete pc[old];pc[dest]={pc:Number(v),status,updated:new Date().toISOString().slice(0,10)};render()}});
+$("fullreset").onclick=()=>{if(!confirm("FULL RESET: this clears everything saved in this browser (flights, PC changes, pallet exceptions, print date/time/name) and returns to the preloaded settings. Continue?"))return;fs=[];pc=makeDefaultPC();EXALL=new Set(DEFAULT_EX);EXOFF=new Set();M3=DEFAULT_M3;M3Q=DEFAULT_M3Q;S={date:isoTomorrow(),time:"0700lt",name:""};$("pdf").value="";$("msg").innerHTML="";$("search").value="";$("pcsearch").value="";render()};$("mailcargo").onclick=()=>{
+const rows=[],skipped=[];fs.forEach(f=>{const c=calc(f);if(c.cs==="—"||c.cs===undefined){skipped.push(f.flight||"?");return}rows.push(`${f.flight}  -  ${c.cs}`)});
+if(!rows.length){$("msg").innerHTML='<div class="notice">No flights with a calculated cargo space to email yet.</div>';return}
+const subject="Cargo space - "+(S.date?fmtDate(S.date):"departures"),body="Dear Cargo team,\r\n\r\nCargo space:\r\n\r\n"+rows.join("\r\n")+"\r\n\r\nRegards";
+const q="subject="+encodeURIComponent(subject)+"&body="+encodeURIComponent(body),mailto="mailto:?"+q;
+let how="";
+if(mailto.length>1900){window.open("https://outlook.office.com/mail/deeplink/compose?"+q,"_blank");how=" (long list: opened in Outlook on the web)"}else location.href=mailto;
+$("msg").innerHTML='<div class="notice">Email draft opened with '+rows.length+' flight(s)'+how+'.'+(skipped.length?' Not included (no cargo space calculated): '+esc(skipped.join(", "))+'.':'')+'</div>'};
+$("addpc").onclick=addPC;$("newpc").addEventListener("keydown",e=>{if(e.key==="Enter")addPC()});$("search").oninput=render;$("pcsearch").oninput=renderPC;$("clear").onclick=()=>{if(confirm("Clear all flights?")){fs=[];$("pdf").value="";$("msg").innerHTML="";render()}};
+function dl(name,s){let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type:"text/csv"}));a.download=name;a.click();URL.revokeObjectURL(a.href)}function csvrow(r){return r.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(",")}
+$("pcout").onclick=()=>dl("destination-pc-settings.csv",[["destination","pc","status","updated"],...Object.keys(pc).sort().map(d=>[d,pc[d].pc,pc[d].status,pc[d].updated])].map(csvrow).join("\r\n"));
+function parseLines(lines){const out=[];const PAXRE="((?:\\d+\\s*F\\s+)?(?:\\d+\\s*J\\s+)?\\d+\\s*Y)";
+/* Altea "Generic Report": 1 KU351 TO COK 0035 220 44 AO BN 4 339  (BKD and AVL may be missing, e.g. "KU775 TO RUH 1540 GX BN 4 32N") */
+const A=/(\*?KU\s?\d{2,4})\s+TO\s+([A-Z]{3})\s+(\d{3,4})(?:\s+(\d+|-)\s+(-?\d+|-))?((?:\s+[A-Z]{1,3}){0,3})\s+\d+\s+([0-9][0-9A-Z]{2}|[A-Z0-9]{3})\b/;
+/* JFE screen-copy row: KU351 COK 00:35 STD ... 338 32J 203Y 11J 117Y ... */
+const B=new RegExp("\\b(\\*?KU\\s?\\d{2,4})\\s+([A-Z]{3})\\b(?:\\s+(\\d{2}):?(\\d{2})\\b)?.*?\\s(338|339|332|333|77W|32N|32A|32Q|320|321|319)\\s+"+PAXRE+"\\s+"+PAXRE);
+out.cancelled=[];const recs=[];for(const raw of lines){const l=raw.replace(/\s+/g," ").trim();if(!l)continue;if(/\bKU\s?\d{2,4}\b/.test(l)||!recs.length||recs[recs.length-1].n>=3)recs.push({t:l,n:0});else{recs[recs.length-1].t+=" "+l;recs[recs.length-1].n++}}
+for(const rec of recs){let line=rec.t;let m=line.match(A);if(m){const fl=m[1].replace(/[*\s]/g,""),noBkd=m[4]===undefined||m[4]==="-";if(noBkd&&/\bGX\b/.test(m[6]||"")){out.cancelled.push(fl);continue}let ld="",adj="";if(!noBkd){ld=Number(m[4]);if(m[5]!==undefined&&m[5]!=="-"&&Number(m[5])<0){adj=`Booked ${m[4]} with availability ${m[5]} = ${Math.max(0,ld+Number(m[5]))}`;ld=Math.max(0,ld+Number(m[5]))}}out.push({flight:fl,dest:m[2],std:m[3],load:ld,adj,eqp:m[7],pcx:"",print:true});continue}
+m=line.match(B);if(m)out.push({flight:m[1].replace(/[*\s]/g,""),dest:m[2],std:(m[3]||"")+(m[4]||""),load:m[7].replace(/\s+/g," ").trim(),eqp:m[5],pcx:"",print:true})}return out}
+const MONN={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
+function reportDate(lines){const m=lines.join("\n").match(/DEPARTURES:.*?(\d{2})([A-Z]{3})(\d{2})(?:\d{2})?\//);if(!m||!MONN[m[2]])return null;return `20${m[3]}-${String(MONN[m[2]]).padStart(2,"0")}-${m[1]}`}
+$("pdf").onchange=async()=>{let file=$("pdf").files[0];if(!file)return;$("msg").innerHTML='<div class="notice">Reading PDF…</div>';let lines=[];try{if(!window.pdfjsLib)await new Promise((ok,no)=>{let s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";s.onload=ok;s.onerror=no;document.head.appendChild(s)});pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";let doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;for(let n=1;n<=doc.numPages;n++){let p=await doc.getPage(n),it=(await p.getTextContent()).items.filter(x=>x.str.trim()!=="").map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]})).sort((a,b)=>b.y-a.y||a.x-b.x),rows=[];for(const t of it){const r=rows.find(r=>Math.abs(r.y-t.y)<=2.5);if(r)r.items.push(t);else rows.push({y:t.y,items:[t]})}rows.sort((a,b)=>b.y-a.y).forEach(r=>lines.push(r.items.sort((a,b)=>a.x-b.x).map(x=>x.s).join(" ")))}}catch(err){$("msg").innerHTML='<div class="notice">Could not open this PDF. PDF reading needs an internet connection (PDF.js is loaded from a CDN) and a text-based PDF, not a scan. You can also use + Add flight.</div>';return}
+const out=parseLines(lines);if(!out.length){$("msg").innerHTML='<div class="notice">No flight rows recognised in this PDF. First lines read from it are shown below &mdash; please check the format, or enter flights manually.<details><summary>Show extracted text</summary><pre style="white-space:pre-wrap;font-size:11px">'+esc(lines.slice(0,40).join("\n"))+'</pre></details></div>';return}
+const seen=[...new Set((lines.join(" ").match(/\bKU\s?\d{3,4}\b/g)||[]).map(s=>s.replace(/\s/g,"")))],got=new Set(out.map(f=>f.flight.replace("*",""))),canc=new Set(out.cancelled),miss=seen.filter(s=>!got.has(s)&&!canc.has(s));const rd=reportDate(lines);if(rd){S.date=rd}fs=[...out];render();$("msg").innerHTML=`<div class="notice">Loaded ${out.length} flights from <b>${esc(file.name)}</b>.${out.cancelled.length?` Ignored ${out.cancelled.length} cancelled flight(s) (GX, no booked load): ${esc(out.cancelled.join(", "))}.`:""}${miss.length?` <span class="bad">Not read (add manually): ${esc(miss.slice(0,15).join(", "))}${miss.length>15?" …":""}</span>`:""} ${rd?` Sheet date set to <b>${esc(fmtDate(rd))}</b> from the report.`:""} Verify every row (destination, aircraft, booked) and add a manual PC where the destination is missing. Everything is remembered in this browser.</div>`};
+/* ---------- Load Planning Sheet (same layout as the Excel PRINTABLE FORM) ---------- */
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function fmtDate(iso){const m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${+m[3]}-${MON[+m[2]-1]}-${m[1].slice(2)}`:""}
+function fmtStd(s){s=String(s||"").trim();if(!s)return"";let m=s.match(/^(\d{2}):?(\d{2})$/);if(m)return`${m[1]}:${m[2]} STD`;return/[A-Za-z]/.test(s)?s:s}
+function sheetVals(f){const c=calc(f),p=pax(f),a=c.a,wide=["332","338","339","77W"].includes(a),ok=c.w!==null;
+return{flt:f.flight,date:fmtDate(S.date),route:norm(f.dest),type:a,lobe:a==="77W"?"6P/22C":a==="339"?"5P/14C":["332","338"].includes(a)?"4P/14C":"BULK",std:fmtStd(f.std),name:S.name,time:S.time,dest:norm(f.dest),fF:p.F,fJ:p.J,fY:String(p.Y).replace(/Y$/i,""),
+bCntr:wide&&ok?c.ake:"",bPlts:wide&&ok?c.P:"",cCntr:wide&&ok?(c.r<0?"NIL":c.r):"",cPlts:wide&&ok?(c.r<0?"NIL":c.cargo):"",m3:!wide&&ok?c.r:""}}
+function sheetHTML(f){const v=sheetVals(f);return`<div class="zw"><div class="sheet">${SHEET_TPL.replace(/\{\{(\w+)\}\}/g,(_,k)=>esc(v[k]??""))}<img class="logo" src="${LOGO}" alt=""></div></div>`}
+function renderSheets(){const list=fs.filter(f=>f.print!==false&&(f.flight||f.dest));$("pdate").value=S.date;$("ptime").value=S.time;$("pname").value=S.name;let h="";list.forEach(f=>{h+=`<div class="page"><div class="slot">${sheetHTML(f)}</div></div>`});$("sheetpages").innerHTML=h||'<div class="panel"><p class="muted">No flights selected. Add or load flights and tick <b>Print</b> on the Flights tab.</p></div>'}
+["pdate","ptime","pname"].forEach(id=>$(id).addEventListener("input",()=>{S.date=$("pdate").value||S.date;S.time=$("ptime").value;S.name=$("pname").value;save();renderSheets()}));
+function printMode(m){document.body.dataset.print=m;setTimeout(()=>{window.print()},50)}
+window.addEventListener("afterprint",()=>{delete document.body.dataset.print});
+$("doprint").onclick=()=>{renderSheets();printMode("sheets")};$("printtable").onclick=()=>printMode("table");
+function showTab(t){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===t));["flights","sheets","settings"].forEach(id=>$(id).classList.toggle("hidden",id!==t));if(t==="sheets")renderSheets()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+/* ---------- Fixed-layout PDF: each flight = one A4 portrait page (image), built without libraries ---------- */
+async function makePDF(list,onProg){
+const k=3,W=794,H=1123,cw=W*k,ch=H*k,css=document.querySelector("style").textContent.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const enc=new TextEncoder(),parts=[],offs=[];let pos=0;const push=u=>{parts.push(u);pos+=u.length},str=s=>push(enc.encode(s));
+const n=list.length,total=2+3*n;str("%PDF-1.4\n");push(new Uint8Array([37,226,227,207,211,10]));
+const mark=i=>{offs[i]=pos};
+mark(1);str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+mark(2);str("2 0 obj\n<< /Type /Pages /Count "+n+" /Kids ["+list.map((_,i)=>(3+3*i)+" 0 R").join(" ")+"] >>\nendobj\n");
+const cv=document.createElement("canvas");cv.width=cw;cv.height=ch;const ctx=cv.getContext("2d");
+for(let i=0;i<n;i++){onProg&&onProg(i+1,n);
+const tmp=document.createElement("div");tmp.innerHTML=sheetHTML(list[i]);const sh=tmp.querySelector(".sheet");sh.style.zoom="1";
+const xml=new XMLSerializer().serializeToString(sh);
+const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="#fff"/><foreignObject width="${W}" height="${H}"><div xmlns="http://www.w3.org/1999/xhtml" style="position:absolute;left:23px;top:84px;width:784px;height:1000px;transform-origin:0 0;transform:scale(.954)"><style>${css}</style>${xml}</div></foreignObject></svg>`;
+const img=new Image();await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(new Error("render"));img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg)});
+ctx.fillStyle="#fff";ctx.fillRect(0,0,cw,ch);ctx.drawImage(img,0,0,cw,ch);
+const blob=await new Promise(r=>cv.toBlob(r,"image/jpeg",.93));const jpg=new Uint8Array(await blob.arrayBuffer());
+const pg=3+3*i,ct=4+3*i,im=5+3*i,cont="q 595.28 0 0 841.89 0 0 cm /Im0 Do Q";
+mark(pg);str(`${pg} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents ${ct} 0 R /Resources << /XObject << /Im0 ${im} 0 R >> >> >>\nendobj\n`);
+mark(ct);str(`${ct} 0 obj\n<< /Length ${cont.length} >>\nstream\n${cont}\nendstream\nendobj\n`);
+mark(im);str(`${im} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${cw} /Height ${ch} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);push(jpg);str("\nendstream\nendobj\n")}
+const xr=pos;let x="xref\n0 "+(total+1)+"\n0000000000 65535 f \n";for(let i=1;i<=total;i++)x+=String(offs[i]).padStart(10,"0")+" 00000 n \n";
+str(x+"trailer\n<< /Size "+(total+1)+" /Root 1 0 R >>\nstartxref\n"+xr+"\n%%EOF");
+return new Blob(parts,{type:"application/pdf"})}
+$("dopdf").onclick=async()=>{const list=fs.filter(f=>f.print!==false&&(f.flight||f.dest));if(!list.length){$("pdfmsg").textContent="No flights selected.";return}const btn=$("dopdf"),old=btn.textContent;btn.disabled=true;try{const blob=await makePDF(list,(i,n)=>{btn.textContent=`Creating PDF… ${i}/${n}`});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`Load_Planning_Sheets_${S.date||"date"}.pdf`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);$("pdfmsg").textContent=`PDF created: ${list.length} page(s).`}catch(e){$("pdfmsg").innerHTML='<span class="bad">Could not create the PDF in this browser. Use Chrome or Edge, or print directly.</span>'}btn.disabled=false;btn.textContent=old};
+render();
+</script></body></html>
